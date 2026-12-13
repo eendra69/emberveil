@@ -1,0 +1,12 @@
+node_modules/
+dist/
+test-results/
+artifacts/
+*.log
+.DS_Store
+# Raw art sources (390 MB); the game uses the optimized copies in public/art.
+art-src/
+__pycache__/
+.env
+.env.*
+*.zip

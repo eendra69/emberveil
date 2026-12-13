@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0d0a08" />
+    <meta name="description" content="Emberveil — a digital fantasy adventure board game for 2–4 heroes." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M50 6C70 34 84 52 76 74 70 90 30 92 24 74 18 58 30 44 38 30c2 14 10 18 12-24z' fill='%23ff8a2a'/%3E%3C/svg%3E" />
+    <title>Emberveil — Shards of the Sundered Realm</title>
+    <meta name="claude:search" content="Emberveil is a fantasy adventure board game played in the browser against three computer rivals. Pick a hero, roll dice to move across an illustrated 3D map, fight monsters, complete quests and collect loot to be first to 8 valor. Dark painted fantasy look with card art, dice and a parchment HUD; similar to digital adventure board games." />
+  </head>
+  <body>
+    <main id="app">
+      <canvas id="board-canvas" aria-label="Game board"></canvas>
+
+      <div id="hud" class="layer" hidden>
+        <section id="players" aria-label="Heroes"></section>
+        <section id="topbar">
+          <div id="round-chip"><span>Round</span><strong id="round-num">1</strong></div>
+          <ol id="phase-rail" aria-label="Turn phases">
+            <li data-phase="movement"><i data-icon="boot"></i><span>Move</span></li>
+            <li data-phase="exploration"><i data-icon="eye"></i><span>Explore</span></li>
+            <li data-phase="challenge"><i data-icon="sword"></i><span>Challenge</span></li>
+            <li data-phase="maintenance"><i data-icon="shield"></i><span>Maintain</span></li>
+          </ol>
+          <div id="global-event" hidden></div>
+        </section>
+        <nav id="sysbtns" aria-label="Game menu">
+          <button class="icon-btn" id="btn-overview" title="Overview (O)" aria-label="Board overview"><svg viewBox="0 0 24 24"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z M9 3v15 M15 6v15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button>
+          <button class="icon-btn" id="btn-sound" title="Sound (M)" aria-label="Toggle sound"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path class="wave" d="M16 8.5a5 5 0 010 7M18.5 6a8.5 8.5 0 010 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+          <button class="icon-btn" id="btn-help" title="Rules (H)" aria-label="Rules"><svg viewBox="0 0 24 24"><path d="M5 4h9a5 5 0 015 5v11H8a3 3 0 01-3-3z M8 20a3 3 0 010-6h11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></button>
+          <button class="icon-btn" id="btn-menu" title="Menu (Esc)" aria-label="Pause menu"><svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+        </nav>
+        <aside id="side">
+          <section id="quests-panel"><h3>Quests</h3><div id="quest-list"></div></section>
+          <section id="log-panel"><h3>Chronicle <button id="log-toggle" class="mini-btn" aria-label="Toggle chronicle">–</button></h3><ol id="log"></ol></section>
+        </aside>
+        <div id="banner" aria-live="polite"></div>
+        <div id="prompt" hidden><p id="prompt-text"></p><div id="prompt-btns"></div></div>
+        <section id="tableau" aria-label="Your hero">
+          <div id="hero-card"></div>
+          <div id="gear"></div>
+          <div id="hand-wrap"><div id="hand"></div></div>
+        </section>
+      </div>
+
+      <div id="combat" class="overlay" hidden>
+        <div class="combat-stage">
+          <div class="combatant" id="cb-a"></div>
+          <div class="combat-mid">
+            <div class="vs-sigil">VS</div>
+            <ol id="cb-steps"></ol>
+            <div id="cb-result"></div>
+          </div>
+          <div class="combatant" id="cb-d"></div>
+        </div>
+      </div>
+
+      <div id="modal" class="overlay" hidden><div class="modal-card"><h2 id="modal-title"></h2><div id="modal-body"></div></div></div>
+      <div id="reveal" hidden></div>
+      <canvas id="dice-canvas" aria-hidden="true"></canvas>
+      <div id="tooltip" hidden></div>
+      <div id="float-layer" aria-hidden="true"></div>
+
+      <div id="title-screen">
+        <div class="title-bg"></div>
+        <div class="title-inner">
+          <header class="logo">
+            <div class="logo-flame"></div>
+            <h1>Emberveil</h1>
+            <p>Shards of the Sundered Realm</p>
+          </header>
+          <div id="title-loading"><div class="bar"><i></i></div><span>Gathering the realm…</span></div>
+          <div id="title-setup" hidden>
+            <h2>Choose your hero</h2>
+            <div id="hero-picks"></div>
+            <div class="setup-row">
+              <div class="seg" id="rival-seg" role="radiogroup" aria-label="Rivals">
+                <span>Rivals</span><button data-v="1">1</button><button data-v="2">2</button><button data-v="3" class="on">3</button>
+              </div>
+              <div class="seg" id="speed-seg" role="radiogroup" aria-label="Rival speed">
+                <span>Rival pace</span><button data-v="1" class="on">Normal</button><button data-v="2">Swift</button>
+              </div>
+            </div>
+            <div class="setup-actions">
+              <button id="btn-start" class="primary-btn">Begin the Adventure</button>
+              <button id="btn-rules" class="ghost-btn">How to play</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="end-screen" class="overlay" hidden></div>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
