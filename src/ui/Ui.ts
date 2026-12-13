@@ -2,7 +2,7 @@ import { ABILITIES, DISCOVERIES, EVENTS, HEROES, ITEMS, MONSTERS, QUESTS, RENOWN
 import type { Combat, Combatant, Engine } from '../game/engine';
 import { LEVEL_COLORS, LEVEL_NAMES, type Phase, type PlayerState, type Potion } from '../game/types';
 import { iconUrl, type IconId } from '../render/icons';
-import { artUrl, hasArt, heroArtName } from '../render/art';
+import { artUrl, hasArt, heroArtName, waitForCssArt } from '../render/art';
 
 export type Intent =
   | { type: 'card'; id: string }
@@ -326,7 +326,9 @@ export class Ui {
     this.logEl.innerHTML = '';
   }
 
-  reveal(kind: string, title: string, text: string, opts: { icon?: IconId; art?: string; artPos?: string; wide?: boolean; color?: string } = {}, ms = 1700): Promise<void> {
+  async reveal(kind: string, title: string, text: string, opts: { icon?: IconId; art?: string; artPos?: string; wide?: boolean; color?: string } = {}, ms = 1700): Promise<void> {
+    // Never flash an empty frame: give the illustration a moment to arrive before showing the card.
+    await waitForCssArt(opts.art);
     const el = $('#reveal');
     el.hidden = false;
     const media = opts.art ? `<div class="ri art${opts.wide ? ' wide' : ''}" style="background:${opts.art};background-size:cover;background-position:${opts.artPos ?? '50% 25%'}"></div>` : `<div class="ri"><img src="${iconUrl(opts.icon ?? 'star', '#3b2615', '#c0392b', 160)}" alt=""></div>`;

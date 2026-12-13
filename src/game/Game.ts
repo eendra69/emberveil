@@ -1,3 +1,4 @@
+import { preloadAllArt } from '../render/art';
 import { AiController } from './ai';
 import { ABILITIES, DISCOVERIES, EVENTS, HEROES, HERO_IDS, ITEMS, MONSTERS, QUESTS, RES_INFO, SPACES, WIN_VALOR } from './content';
 import { Engine, type FxEvent } from './engine';
@@ -60,7 +61,8 @@ export class Game {
     this.loop();
     this.buildTitle();
     $('#title-loading').hidden = true;
-    $('#title-setup').hidden = false;
+    $('#title-setup').hidden = false;    // Fetch the remaining illustrations in the background while the player picks a hero.
+    preloadAllArt();
   }
 
   // ---------------------------------------------------------------- frame loop
