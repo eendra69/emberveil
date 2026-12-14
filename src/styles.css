@@ -288,6 +288,10 @@ h2, h3, .serif { font-family: var(--serif); letter-spacing: 0.02em; }
 .rules { font-size: 0.84rem; line-height: 1.5; color: var(--ink-dim); }
 .rules h4 { font-family: var(--serif); color: var(--gold-hi); margin: 12px 0 2px; font-size: 0.95rem; }
 .rules p { margin: 2px 0; }
+.rules .gear-table { width: 100%; border-collapse: collapse; margin: 6px 0; font-size: 0.78rem; }
+.rules .gear-table th { text-align: left; color: var(--gold-hi); font-weight: 600; border-bottom: 1px solid var(--hair); padding: 3px 6px; }
+.rules .gear-table td { padding: 2px 6px; border-bottom: 1px solid rgba(216,171,90,.12); }
+.rules .gear-table td:first-child { color: #f3e2b0; font-weight: 600; white-space: nowrap; }
 .rules b { color: var(--ink); }
 .settings-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,.06); font-size: 0.86rem; }
 .settings-row input[type=range] { width: 160px; accent-color: var(--gold); }
@@ -488,4 +492,4 @@ h2, h3, .serif { font-family: var(--serif); letter-spacing: 0.02em; }
 body.in-combat #hud { z-index: 31; }
 body.in-combat #side, body.in-combat #banner { visibility: hidden; }
 body.in-combat #players { opacity: 0.55; }
-#modal { z-index: 50; }
+#modal { z-index: 85; } /* above the title screen (80) so "How to play" shows there too */
