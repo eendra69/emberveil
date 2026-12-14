@@ -229,6 +229,7 @@ export class Game {
     const isMe = (idx: number) => idx === 0;
     switch (e.t) {
       case 'formChanged':
+        this.view.setFigureForm(e.p, g.players[e.p].shifted);
         this.refresh();
         this.sfx.play('card');
         break;
@@ -262,6 +263,7 @@ export class Game {
       case 'teleport':
         this.sfx.play('whoosh');
         await this.view.teleport(e.p, e.to, e.kind);
+        this.view.setFigureForm(e.p, g.players[e.p].shifted);
         break;
       case 'discoveryReveal': {
         const d = DISCOVERIES[e.disc];
@@ -527,6 +529,7 @@ export class Game {
       <div class="settings-row"><span>Sound effects</span><input type="range" id="vol-sfx" min="0" max="1" step="0.05" value="${this.sfx.volume}"></div>
       <div class="settings-row"><span>Music</span><input type="range" id="vol-music" min="0" max="1" step="0.05" value="${this.sfx.musicVolume}"></div>
       <div class="settings-row"><span>Rival pace</span><span><button class="act-btn alt" id="pace-btn">${this.speed === 1 ? 'Normal' : 'Swift'}</button></span></div>
+      <div class="settings-row"><span>Hero figures</span><span><button class="act-btn alt" id="fig-btn">${this.view.figureStyle === 'mini' ? 'Miniatures' : 'Standees'}</button></span></div>
       <div class="settings-row"><span>Graphics quality</span><span><button class="act-btn alt" id="gfx-btn">${this.view.quality === 'high' ? 'High' : 'Performance'}</button></span></div>`,
     [{ label: 'Resume', value: 'resume' }, { label: 'Restart', value: 'restart', style: 'alt' }, { label: 'Quit to Title', value: 'quit', style: 'danger' }]);
     this.paused = false;
@@ -548,6 +551,10 @@ export class Game {
       if (t.id === 'pace-btn') {
         this.speed = this.speed === 1 ? 2 : 1;
         t.textContent = this.speed === 1 ? 'Normal' : 'Swift';
+      }
+      if (t.id === 'fig-btn') {
+        this.view.setFigureStyle(this.view.figureStyle === 'mini' ? 'standee' : 'mini');
+        t.textContent = this.view.figureStyle === 'mini' ? 'Miniatures' : 'Standees';
       }
       if (t.id === 'gfx-btn') {
         this.view.setQuality(this.view.quality === 'high' ? 'low' : 'high');

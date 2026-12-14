@@ -12,6 +12,7 @@ import type { Undefeated } from '../game/types';
 import { drawIcon, type IconId } from './icons';
 import { Particles, type BurstKind } from './Particles';
 import { artUrl, hasArt, heroArtName } from './art';
+import { buildCityModel, buildMiniature, buildMonsterMiniature, hasCityModel, hasMiniature, hasMonsterMiniature, preloadMiniatures } from './Miniatures';
 
 const BOARD = 20; // world units across the painted map
 const SPACE_Y = 0.02;
@@ -35,6 +36,10 @@ export class BoardView {
   private rings = new Map<string, THREE.Mesh>();
   private figures = new Map<number, THREE.Group>();
   private figureSpace = new Map<number, string>();
+  private figureLevel = new Map<number, number>();
+  private figureForm = new Map<number, boolean>();
+  private figureList: FigureInfo[] = [];
+  figureStyle: 'mini' | 'standee' = (localStorage.getItem('ev-figures') as 'mini' | 'standee') || 'mini';
   private discGroup = new THREE.Group();
   private undefGroup = new THREE.Group();
   private locGroup = new THREE.Group();
@@ -100,6 +105,7 @@ export class BoardView {
     onProgress(0.5);
     this.buildScene(board, table);
     onProgress(0.8);
+    preloadMiniatures();
     const names = [...new Set(Object.keys(HEROES).flatMap((h) => [0, 1, 2, 3].map((l) => heroArtName(h, l))))];
     const portraits = await Promise.all(names.map((n) => tex(artUrl(n))));
     names.forEach((n, i) => this.portraitTex.set(n, portraits[i]));
@@ -427,7 +433,7 @@ export class BoardView {
       lg.rotateX(-Math.PI / 2);
       lg.translate(sp.x, SPACE_Y + 0.015, sp.z + r + 0.3);
       labelGeos.push(lg);
-      if (sp.city) g.add(this.makeCastle(sp.level));
+      if (sp.city) g.add(this.makeCity(id, sp.level));
       if (sp.board) g.add(this.makeLair(sp.board));
       g.userData.topMat = topMat;
       this.scene.add(g);
@@ -441,6 +447,19 @@ export class BoardView {
     labels.renderOrder = 1;
     this.scene.add(labels);
     labelGeos.forEach((lg) => lg.dispose());
+  }
+
+  /** The city's sculpted diorama behind its space, or the simple castle if it has none (or it fails to load). */
+  private makeCity(id: string, level: number): THREE.Group {
+    if (!hasCityModel(id)) return this.makeCastle(level);
+    const g = new THREE.Group();
+    const model = buildCityModel(id, () => {
+      g.clear();
+      g.add(this.makeCastle(level));
+    });
+    model.position.set(0, 0, -1.3);
+    g.add(model);
+    return g;
   }
 
   private makeCastle(level: number): THREE.Group {
@@ -539,6 +558,19 @@ export class BoardView {
 
   private makeLair(monster: string): THREE.Group {
     const g = new THREE.Group();
+    if (hasMonsterMiniature(monster)) {
+      // sculpted boss on a rocky plinth behind the space, facing the players
+      const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.4, 0.1, 9), new THREE.MeshStandardMaterial({ color: '#2b2420', roughness: 0.9, flatShading: true }));
+      plinth.position.set(0.62, 0.05, -0.5);
+      plinth.castShadow = plinth.receiveShadow = true;
+      const mini = buildMonsterMiniature(monster, () => {
+        g.clear();
+        g.add(this.makeLair(monster));
+      });
+      mini.position.set(0.62, 0.1, -0.5);
+      g.add(plinth, mini);
+      return g;
+    }
     const chip = new THREE.Mesh(
       new THREE.CylinderGeometry(0.34, 0.34, 0.08, 36),
       [
@@ -603,6 +635,11 @@ export class BoardView {
   setFigureLevel(idx: number, level: number) {
     const g = this.figures.get(idx);
     if (!g) return;
+    this.figureLevel.set(idx, level);
+    if (g.userData.mini) {
+      this.setMiniLevel(g, level);
+      return;
+    }
     const info = g.userData.info as FigureInfo;
     const mat = (g.userData.front as THREE.Mesh).material as THREE.MeshStandardMaterial;
     mat.map?.dispose();
@@ -610,9 +647,49 @@ export class BoardView {
     mat.needsUpdate = true;
   }
 
-  setPlayers(list: FigureInfo[], spaces: string[]) {
+  /** Level gems around the front of a miniature's base. */
+  private setMiniLevel(g: THREE.Group, level: number) {
+    const old = g.userData.gems as THREE.Group | undefined;
+    if (old) g.remove(old);
+    const gems = new THREE.Group();
+    const mat = new THREE.MeshStandardMaterial({ color: LEVEL_COLORS[level], emissive: LEVEL_COLORS[level], emissiveIntensity: 0.9, roughness: 0.25 });
+    for (let i = 0; i < level; i++) {
+      const a = Math.PI / 2 + (i - (level - 1) / 2) * 0.42;
+      const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.045), mat);
+      gem.position.set(Math.cos(a) * 0.285, 0.13, Math.sin(a) * 0.285);
+      gems.add(gem);
+    }
+    g.userData.gems = gems;
+    (g.userData.card as THREE.Object3D).add(gems);
+  }
+
+  /** Switch between painted miniatures and portrait standees; heroes without a miniature keep their standee. */
+  setFigureStyle(style: 'mini' | 'standee') {
+    this.figureStyle = style;
+    localStorage.setItem('ev-figures', style);
+    if (!this.figureList.length) return;
+    const spaces: string[] = [];
+    for (const [i, s] of this.figureSpace) spaces[i] = s;
+    this.setPlayers(this.figureList, spaces, true);
+    for (const [i, l] of this.figureLevel) if (l) this.setFigureLevel(i, l);
+  }
+
+  /** Shapeshifters swap to their alternate-form miniature (if one exists) while shifted. */
+  setFigureForm(idx: number, shifted: boolean) {
+    if ((this.figureForm.get(idx) ?? false) === shifted) return;
+    this.figureForm.set(idx, shifted);
+    const hero = this.figureList.find((f) => f.idx === idx)?.hero;
+    if (hero && (hasMiniature(hero) || hasMiniature(`${hero}_form`))) this.setFigureStyle(this.figureStyle);
+  }
+
+  setPlayers(list: FigureInfo[], spaces: string[], keepState = false) {
     for (const f of this.figures.values()) this.scene.remove(f);
     this.figures.clear();
+    if (!keepState) {
+      this.figureLevel.clear();
+      this.figureForm.clear();
+    }
+    this.figureList = list;
     const back = new THREE.MeshStandardMaterial({ color: '#3a1d14', roughness: 0.7 });
     list.forEach((info) => {
       const g = new THREE.Group();
@@ -624,6 +701,24 @@ export class BoardView {
       ring.rotation.x = Math.PI / 2;
       ring.position.y = 0.1;
       g.add(ring);
+      const model = this.figureForm.get(info.idx) ? `${info.hero}_form` : info.hero;
+      if (this.figureStyle === 'mini' && hasMiniature(model)) {
+        const mini = new THREE.Group();
+        const fig = buildMiniature(model, () => this.setFigureStyle(this.figureStyle));
+        fig.position.y = 0.12;
+        mini.add(fig);
+        g.add(mini);
+        g.userData.card = mini;
+        g.userData.mini = fig;
+        g.userData.info = info;
+        g.userData.ring = ring;
+        this.setMiniLevel(g, 0);
+        g.scale.setScalar(1.35);
+        this.scene.add(g);
+        this.figures.set(info.idx, g);
+        this.figureSpace.set(info.idx, spaces[info.idx]);
+        return;
+      }
       const card = new THREE.Group();
       const front = new THREE.Mesh(new THREE.PlaneGeometry(0.66, 0.88), new THREE.MeshStandardMaterial({ map: this.standeeTexture(info.hero, info.color), roughness: 0.45, alphaTest: 0.5, transparent: false }));
       front.position.z = 0.017;
@@ -963,6 +1058,11 @@ export class BoardView {
       const ring = g.userData.ring as THREE.Mesh;
       const mat = ring.material as THREE.MeshStandardMaterial;
       mat.emissiveIntensity = idx === this.activeIdx ? 1.4 + Math.sin(this.time * 4) * 0.6 : 0.5;
+      const mini = g.userData.mini as THREE.Group | undefined;
+      if (mini) {
+        mini.position.y = 0.12 + (idx === this.activeIdx ? Math.abs(Math.sin(this.time * 2.2)) * 0.015 : 0);
+        for (const gl of mini.userData.glow ?? []) gl.mat.emissiveIntensity = gl.base + Math.sin(this.time * gl.speed + idx) * gl.amp;
+      }
     }
     // hover + highlight rings
     this.setHover(this.pick());
