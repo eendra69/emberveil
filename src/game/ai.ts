@@ -19,7 +19,9 @@ export class AiController implements Controller {
     const base = g.baseStats(p);
     const w = p.weapon ? ITEMS[p.weapon] : null;
     const a = p.armor ? ITEMS[p.armor] : null;
-    return { atk: w?.atk ?? base.atk, def: a?.def ?? base.def, dmg: base.dmg, type: w?.type ?? base.type };
+    const last = g.lastingMods(p);
+    const add = (k: 'atk' | 'def' | 'dmg') => last.reduce((n, m) => n + ((m[k] as number) ?? 0), 0);
+    return { atk: (w?.atk ?? base.atk) + add('atk'), def: (a?.def ?? base.def) + add('def'), dmg: base.dmg + add('dmg'), type: w?.type ?? base.type };
   }
 
   /** Rough chance to win and expected damage taken vs a foe. */
@@ -83,12 +85,27 @@ export class AiController implements Controller {
 
   async movement(g: Engine, p: PlayerState): Promise<MoveDecision> {
     await this.delay(350);
-    // heal / draw cards first
+    // free energy, form and vows first
     for (const card of [...p.hand]) {
       const ab = ABILITIES[card];
       if (ab.timing !== 'move' || !g.canPlay(p, card, 'move')) continue;
       const m = g.cardMods(p, card);
-      if ((m.heal && p.damage >= 2) || (m.draw && p.hand.length < 4 && g.energy > 1)) {
+      const useful = (m.energy && ab.cost === 0) || (m.shift && !p.shifted) || (ab.vow && this.vowValue(g, p, card) > this.vowValue(g, p, p.vow)) ||
+        (m.attach && !p.attached.some((a) => a.card === card)) || m.fortify || (m.bloom && p.damage === 0) ||
+        (m.hex && this.hexTargets(g, p, m.hex.range) > 0) || (m.gainItem && p.bag.length < 3) ||
+        (m.purge && g.undefeated.some((u) => u && u.aggro && g.distance(p.space, u.space) <= g.rolledMove)) ||
+        (m.recall && p.discard.some((c) => c !== card && ABILITIES[c].cost >= 1) && p.hand.length < 4);
+      if (useful) {
+        await g.playCard(p, card);
+        await this.delay(250);
+      }
+    }
+    // heal / draw cards
+    for (const card of [...p.hand]) {
+      const ab = ABILITIES[card];
+      if (ab.timing !== 'move' || !g.canPlay(p, card, 'move') || ab.vow || m0(g, p, card).evade || m0(g, p, card).shift) continue;
+      const m = g.cardMods(p, card);
+      if ((m.heal && p.damage >= 2) || (m.healAll && p.damage >= 3) || (m.bloom && p.damage >= 2) || (m.draw && p.hand.length < 4 && g.energy > 1)) {
         await g.playCard(p, card);
         await this.delay(250);
       }
@@ -126,8 +143,32 @@ export class AiController implements Controller {
     if (p.keeps.includes('rune') && g.maxHp(p) - p.damage <= 1 && !SPACES[p.space].city) {
       return { kind: 'rune', city: 'highmere' };
     }
+    // slip past a fight we would probably lose
+    const foe = this.foeAt(g, p, best);
+    if (foe) {
+      const a = this.assess(g, p, foe);
+      if (a.deathRisk > 0.25 || (a.win < 0.35 && a.hurt >= 1)) {
+        const veil = p.hand.find((c) => m0(g, p, c).evade && g.canPlay(p, c, 'move'));
+        if (veil) await g.playCard(p, veil);
+      }
+    }
     if (best === p.space) return { kind: 'stay' };
     return { kind: 'move', path: reach.get(best)! };
+  }
+
+  /** Rivals a hex of this range would reach (rivals in cities are safe). */
+  hexTargets(g: Engine, p: PlayerState, range: number) {
+    return g.players.filter((o) => o !== p && !SPACES[o.space].city && g.distance(p.space, o.space) <= range).length;
+  }
+
+  /** How much a Vow is worth to this hero right now (null = no vow). */
+  vowValue(g: Engine, p: PlayerState, card: string | null): number {
+    if (!card) return 0;
+    const m = g.cardMods(p, card);
+    let v = (m.atk ?? 0) * 1.2 + (m.dmg ?? 0) * 1.5;
+    if (m.onFace) v += (m.onFace.mods.dmg ?? 0) * 1.5 * (m.onFace.faces.length / 6) + 0.1;
+    if (m.healOnWin) v += m.healOnWin * (p.damage > 0 ? 0.9 : 0.5);
+    return v;
   }
 
   async choose<T>(g: Engine, p: PlayerState, prompt: string, options: Choice<T>[]): Promise<T> {
@@ -151,6 +192,28 @@ export class AiController implements Controller {
       }
       return worst.value;
     }
+    if (prompt.startsWith('Battle stance') && g.combat) {
+      const me = g.combatSide(p)!;
+      const foe = me === g.combat.a ? g.combat.d : g.combat.a;
+      const st = g.stanceMods(p)!;
+      const ef = g.eff(foe, g.combat);
+      const ec = g.eff(me, g.combat);
+      const hpLeft = g.maxHp(p) - p.damage;
+      const riskFrenzy = pHit(ef.atk, ec.def + (st.def ?? 0)) * (ef.dmg >= hpLeft ? 1 : 0);
+      const frenzy = riskFrenzy < 0.3 || pHit(ec.atk, ef.def) < 0.5;
+      return options.find((o) => (o.value as unknown as boolean) === frenzy)!.value;
+    }
+    if (prompt.startsWith('Faith: discard')) {
+      const spare = options.filter((o) => o.value && ITEMS[o.value as unknown as string].level <= p.level && !g.canEquip(p, o.value as unknown as string));
+      const pick = spare.sort((a, b) => ITEMS[a.value as unknown as string].level - ITEMS[b.value as unknown as string].level)[0];
+      return (pick ?? options[0]).value;
+    }
+    if (prompt.startsWith('Second Wind')) {
+      let best = options[0];
+      for (const o of options) if (ABILITIES[o.value as unknown as string].cost > ABILITIES[best.value as unknown as string].cost) best = o;
+      return best.value;
+    }
+    if (prompt.startsWith('Lanternlight: heal')) return options[0].value;
     if (prompt.startsWith('Bazaar')) {
       const weak = options.find((o) => o.value && ITEMS[o.value as unknown as string].level < p.level);
       return (weak ?? options[0]).value;
@@ -200,6 +263,11 @@ export class AiController implements Controller {
           if ((r.type === 'travel' || r.type === 'collect') && spaces.includes(r.space)) return r.space;
         }
       return spaces[Math.floor(g.rng() * spaces.length)];
+    }
+    if (prompt.startsWith('Sidestep')) {
+      let best = spaces[0];
+      for (const s of spaces) if (this.scoreSpace(g, p, s) > this.scoreSpace(g, p, best)) best = s;
+      return best;
     }
     if (prompt.startsWith('Gryphon Roost')) {
       let best = spaces[0];
@@ -269,7 +337,15 @@ export class AiController implements Controller {
       for (const card of [...p.hand]) {
         const m = g.cardMods(p, card);
         if (!g.canPlay(p, card, 'combat')) continue;
-        if (danger && (m.shield || m.def || m.enemyAtk || m.firstStrike)) await play(card);
+        if (danger && !m.breakOff && (m.shield || m.def || m.enemyAtk || m.firstStrike || m.retaliate)) await play(card);
+      }
+      // still facing a likely death with poor odds: break off
+      const ef2 = g.eff(foe, c);
+      const ec2 = g.eff(me, c);
+      const lethal = ef2.dmg - ec2.shield >= g.maxHp(p) - p.damage && pHit(ef2.atk, ec2.def) > 0.35;
+      if (lethal && pHit(ec2.atk, ef2.def) < 0.6) {
+        const brk = p.hand.find((card) => g.cardMods(p, card).breakOff && g.canPlay(p, card, 'combat'));
+        if (brk) await play(brk);
       }
       return;
     }
@@ -279,7 +355,7 @@ export class AiController implements Controller {
       for (const card of [...p.hand]) {
         const m = g.cardMods(p, card);
         if (!g.canPlay(p, card, 'combat')) continue;
-        const gain = (m.atk ?? 0) - (m.enemyDef ?? 0);
+        const gain = (m.meleeOnly && g.eff(me, c).type === 'ranged' ? 0 : (m.atk ?? 0)) - (m.enemyDef ?? 0);
         if (gain > 0 && gain >= need()) {
           await play(card);
           break;
@@ -297,12 +373,18 @@ export class AiController implements Controller {
         }
       }
     }
+    // free banked energy when the hit is already secured
+    if (need() <= 0)
+      for (const card of [...p.hand]) {
+        const m = g.cardMods(p, card);
+        if ((m.energyOnWin || m.drawOnHit) && g.canPlay(p, card, 'combat')) await play(card);
+      }
     // spend leftover energy on defense if the foe is likely to hit
     const ef = g.eff(foe, c);
     if (foe.face + ef.atk >= g.eff(me, c).def) {
       for (const card of [...p.hand]) {
         const m = g.cardMods(p, card);
-        if ((m.shield || m.def) && g.canPlay(p, card, 'combat')) {
+        if ((m.shield || m.def || m.retaliate || m.enemyAtk) && g.canPlay(p, card, 'combat')) {
           await play(card);
           break;
         }
@@ -327,6 +409,8 @@ export class AiController implements Controller {
     await this.delay(150);
   }
 }
+
+const m0 = (g: Engine, p: PlayerState, card: string) => g.cardMods(p, card);
 
 export function monsterThreat(m: MonsterDef) {
   return m.atk + m.def + m.dmg * 2;

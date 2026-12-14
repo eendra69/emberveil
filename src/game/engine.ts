@@ -48,6 +48,8 @@ export interface Combatant {
   powerText: string | null;
   powerFired: boolean;
   hits: number; // damage dealt to this combatant in this combat
+  /** Damage this combatant dealt in this combat. */
+  dealt: number;
   defeated: boolean;
 }
 
@@ -63,6 +65,8 @@ export interface Combat {
   log: string[];
   stage: 'pre' | 'rolled' | 'resolved';
   result?: 'won' | 'lost' | 'draw' | 'both';
+  /** Ended early by a Break Off card. */
+  brokeOff?: boolean;
 }
 
 export interface EffStats extends Stats {
@@ -85,6 +89,7 @@ export type FxEvent =
   | { t: 'damage'; p: number; amount: number }
   | { t: 'draw'; p: number; n: number }
   | { t: 'cardPlayed'; p: number; card: string }
+  | { t: 'formChanged'; p: number }
   | { t: 'potion'; p: number; item: string; potion: Potion }
   | { t: 'event'; p: number; event: string }
   | { t: 'combatStart'; c: Combat }
@@ -158,20 +163,27 @@ export class Engine {
   collectTokens: { space: string; p: number; quest: string }[] = [];
   combat: Combat | null = null;
   ambushThisTurn = false;
+  evadeThisTurn = false;
   winners: number[] | null = null;
   stopped = false;
   turnsTaken = 0;
 
+  /** Heroes in this game; expansion content of other heroes stays in the box. */
+  inPlay: Set<string>;
+  inGame = (pack?: string) => !pack || this.inPlay.has(pack);
+
   constructor(seed: number, heroes: string[], humanIdx: number | null) {
     this.rng = createSeededRandom(seed);
-    this.decks = CHALLENGE_DECKS.map((d) => this.shuffle([...d]));
-    this.discPile = this.shuffle([...DISCOVERY_POOL]);
-    this.questDeck = this.shuffle([...ELITE_QUESTS]);
+    this.inPlay = new Set(heroes);
+    this.decks = CHALLENGE_DECKS.map((d) => this.shuffle(d.filter((c) => c.kind !== 'enc' || this.inGame(MONSTERS[c.id].pack))));
+    this.discPile = this.shuffle(DISCOVERY_POOL.filter((d) => this.inGame(DISCOVERIES[d].pack)));
+    this.questDeck = this.shuffle(ELITE_QUESTS.filter((q) => this.inGame(QUESTS[q].pack)));
     heroes.forEach((hero, idx) => {
       const p: PlayerState = {
         idx, hero, human: idx === humanIdx, space: 'highmere', level: 0, damage: 0,
         hand: [], deck: this.shuffle([...HEROES[hero].deck]), discard: [], weapon: null, armor: null, bag: [],
         quests: [], completed: [], valor: 0, renown: 0, keeps: [], blight: false, trophies: [], playedThisTurn: [],
+        vow: null, shifted: false, bonusEnergy: 0, bonusHp: 0, attached: [], lantern: false, frenzy: false,
       };
       this.players.push(p);
     });
@@ -207,7 +219,7 @@ export class Engine {
     return HEROES[p.hero].stats[p.level];
   }
   maxHp(p: PlayerState) {
-    return this.baseStats(p).hp - (p.blight ? 1 : 0);
+    return this.baseStats(p).hp + p.bonusHp - (p.blight ? 1 : 0);
   }
   canEnter(p: PlayerState, space: string) {
     const s = SPACES[space];
@@ -283,7 +295,34 @@ export class Engine {
         m.atk = (m.atk ?? 0) - c.improved.mods.atk;
       }
     }
+    if (c.formBonus && p.shifted) for (const [k, v] of Object.entries(c.formBonus)) {
+      const key = k as keyof Mods;
+      (m as Record<string, unknown>)[key] = typeof v === 'number' ? (((m[key] as number) ?? 0) + v) : v;
+    }
     return m;
+  }
+
+  /** Lasting effects a hero carries into every combat: alternate form and active Vow. */
+  lastingMods(p: PlayerState): Mods[] {
+    const out: Mods[] = [];
+    const form = HEROES[p.hero].form;
+    if (form && p.shifted) out.push(form.mods);
+    if (p.vow) out.push(this.cardMods(p, p.vow));
+    for (const a of this.activeAttachments(p)) out.push(this.cardMods(p, a.card));
+    return out;
+  }
+
+  /** Attachments whose item is still equipped in its slot; the rest fall off. */
+  activeAttachments(p: PlayerState) {
+    p.attached = p.attached.filter((a) => (a.slot === 'weapon' ? p.weapon : p.armor) === a.item);
+    return p.attached;
+  }
+
+  /** Battle-stance mods for this hero at their level, or null when they have no stance. */
+  stanceMods(p: PlayerState): Mods | null {
+    const st = HEROES[p.hero].stance;
+    if (!st) return null;
+    return p.level >= st.improved.level ? st.improved.mods : st.mods;
   }
 
   energyFor(p: PlayerState): number {
@@ -305,7 +344,9 @@ export class Engine {
       const side = this.combatSide(p);
       if (!side || this.combat!.stage === 'resolved') return false;
       if (c.mods.replace && this.combat!.stage !== 'pre') return false;
+      if (c.mods.breakOff && this.combat!.stage !== 'pre') return false;
     }
+    if (c.mods.attach && !(c.mods.attach === 'weapon' ? p.weapon : p.armor)) return false;
     return this.cardCost(card) <= this.energyFor(p);
   }
 
@@ -330,9 +371,42 @@ export class Engine {
       if (m.move) this.moveLeft += m.move;
       if (m.heal) await this.heal(p, m.heal);
       if (m.draw) await this.draw(p, m.draw);
+      if (m.energy) this.energy += m.energy;
+      if (m.evade) {
+        this.evadeThisTurn = true;
+        await this.log(`${this.heroName(p)} slips into the shadows — no fight this turn.`);
+      }
+      if (m.shift) {
+        p.shifted = !p.shifted;
+        const form = HEROES[p.hero].form;
+        await this.log(`${this.heroName(p)} ${p.shifted ? `takes ${form?.name ?? 'another form'}` : 'returns to their true form'}.`, 'good');
+        await this.fx({ t: 'formChanged', p: p.idx });
+      }
+      if (m.healAll || m.bloom) await this.restore(p, m);
+      if (m.fortify) {
+        p.bonusHp += m.fortify;
+        await this.log(`${this.heroName(p)} grows sturdier (+${m.fortify} max health until defeated).`, 'good');
+      }
+      if (m.hex) await this.hex(p, m.hex, ABILITIES[card].name);
+      if (m.recall) await this.recall(p, m.recall, card);
+      if (m.purge) await this.purge(p);
+      if (m.gainItem) await this.gainItemOfLevel(p, p.level);
+      if (m.attach) {
+        const item = (m.attach === 'weapon' ? p.weapon : p.armor)!;
+        p.attached = p.attached.filter((a) => a.card !== card && !(a.slot === m.attach && a.item === item && a.card === card));
+        p.attached.push({ card, slot: m.attach, item });
+        await this.log(`${this.heroName(p)} binds ${ABILITIES[card].name} to ${ITEMS[item].name}.`, 'good');
+        await this.fx({ t: 'formChanged', p: p.idx });
+      }
+      if (ABILITIES[card].vow) {
+        p.vow = card;
+        await this.log(`${this.heroName(p)} swears the ${ABILITIES[card].name}.`, 'good');
+        await this.fx({ t: 'formChanged', p: p.idx });
+      }
     } else {
       this.combatSide(p)!.mods.push(m);
       if (m.heal) await this.heal(p, m.heal);
+      if (m.draw) await this.draw(p, m.draw);
     }
     return true;
   }
@@ -480,6 +554,10 @@ export class Engine {
     p.space = best;
     p.damage = 0;
     p.blight = false;
+    p.vow = null;
+    p.shifted = false;
+    p.bonusHp = 0;
+    p.frenzy = false;
     await this.fx({ t: 'teleport', p: p.idx, to: best, kind: 'respawn' });
   }
 
@@ -699,6 +777,23 @@ export class Engine {
       case 'keg':
         if (await this.damage(p, 2)) await this.defeatHero(p);
         break;
+      case 'veilrift': {
+        const pick = await this.ctrl(p).choose(this, p, 'Veilrift: draw 2 cards or step through the rift?', [
+          { label: 'Draw 2 ability cards', value: 'draw' },
+          { label: 'Step through to a random space', value: 'rift' },
+        ]);
+        if (pick === 'draw') await this.draw(p, 2);
+        else {
+          const opts = SPACE_IDS.filter((s) => s !== p.space && this.canEnter(p, s));
+          const to = opts[Math.floor(this.rng() * opts.length)];
+          if (to) {
+            p.space = to;
+            await this.fx({ t: 'teleport', p: p.idx, to, kind: 'rune' });
+            await this.log(`${this.heroName(p)} is pulled through the rift to ${SPACES[to].name}.`);
+          }
+        }
+        break;
+      }
       case 'map': {
         const right = this.players[(p.idx + this.players.length - 1) % this.players.length];
         const opts = [...this.reachable(p, 2).keys()];
@@ -717,15 +812,17 @@ export class Engine {
   async setup() {
     // seed the realm with a few discoveries
     for (let i = 0; i < 8; i++) await this.placeRandomDiscovery();
-    const starts = this.shuffle([...START_QUESTS]);
+    const starts = this.shuffle(START_QUESTS.filter((q) => this.inGame(QUESTS[q].pack)));
     for (const p of this.players) {
       await this.draw(p, 3);
       await this.takeQuest(p, starts.pop()!);
       await this.takeQuest(p, starts.pop()!);
     }
-    const cityOrder = ['highmere', 'saltreach', 'cinderhold', 'highmere'];
+    // starting cities are dealt at random: the first three heroes each get a different city,
+    // a fourth shares one of them (also at random)
+    const cityOrder = this.shuffle([...CITIES]);
     for (const p of this.players) {
-      p.space = cityOrder[p.idx % cityOrder.length];
+      p.space = p.idx < cityOrder.length ? cityOrder[p.idx] : cityOrder[Math.floor(this.rng() * cityOrder.length)];
     }
   }
 
@@ -744,6 +841,7 @@ export class Engine {
     const p = this.active;
     p.playedThisTurn = [];
     this.ambushThisTurn = false;
+    this.evadeThisTurn = false;
     await this.fx({ t: 'turnStart', p: p.idx });
 
     // 1. Movement
@@ -754,8 +852,10 @@ export class Engine {
     this.rolledMove = this.adjustedMove(m);
     this.rolledEnergy = e;
     this.moveLeft = this.rolledMove;
-    this.energy = e;
-    await this.fx({ t: 'moveRoll', p: p.idx, face: this.moveFace, move: this.rolledMove, energy: e });
+    this.energy = e + p.bonusEnergy;
+    if (p.bonusEnergy) await this.log(`${this.heroName(p)} draws on stored power (+${p.bonusEnergy} energy).`, 'good');
+    p.bonusEnergy = 0;
+    await this.fx({ t: 'moveRoll', p: p.idx, face: this.moveFace, move: this.rolledMove, energy: this.energy });
     const decision = await this.ctrl(p).movement(this, p);
     if (this.stopped) return;
     const start = p.space;
@@ -790,6 +890,18 @@ export class Engine {
     await this.fx({ t: 'phase', phase: 'maintenance' });
     await this.checkQuests(p);
     if (this.stopped) return;
+    if (HEROES[p.hero].faith && !p.lantern && p.bag.length) {
+      const pick = await this.ctrl(p).choose<string | null>(this, p, 'Faith: discard a bag item to light your lantern?', [
+        { label: 'Not now', value: null },
+        ...p.bag.map((it) => ({ label: ITEMS[it].name, value: it as string | null, detail: `${LEVEL_NAMES[ITEMS[it].level]} ${ITEMS[it].kind}` })),
+      ]);
+      if (pick) {
+        this.removeItem(p, pick);
+        p.lantern = true;
+        await this.log(`${this.heroName(p)} gives up ${ITEMS[pick].name} and lights the lantern of Faith.`, 'good');
+        await this.fx({ t: 'formChanged', p: p.idx });
+      }
+    }
     await this.ctrl(p).maintenance(this, p);
     this.energy = 0;
   }
@@ -914,6 +1026,10 @@ export class Engine {
   }
 
   async challengePhase(p: PlayerState) {
+    if (this.evadeThisTurn) {
+      await this.log(`${this.heroName(p)} avoids every foe at ${SPACES[p.space].name}.`);
+      return;
+    }
     const opts = this.challengeOptions(p);
     if (!opts.length) return;
     const pick = opts.length === 1 ? opts[0].value : await this.ctrl(p).challenge(this, p, opts);
@@ -989,11 +1105,11 @@ export class Engine {
 
   // ---------------------------------------------------------------- combat
   heroCombatant(p: PlayerState, side: 'a' | 'd'): Combatant {
-    return { side, name: HEROES[p.hero].name, art: `hero_${p.hero}`, hero: p, mods: [], face: 0, powerText: null, powerFired: false, hits: 0, defeated: false };
+    return { side, name: HEROES[p.hero].name, art: `hero_${p.hero}`, hero: p, mods: this.lastingMods(p), face: 0, powerText: null, powerFired: false, hits: 0, dealt: 0, defeated: false };
   }
 
   monsterCombatant(m: MonsterDef): Combatant {
-    return { side: 'd', name: m.name, art: m.art, monster: m, mods: [], face: 0, powerText: null, powerFired: false, hits: 0, defeated: false };
+    return { side: 'd', name: m.name, art: m.art, monster: m, mods: [], face: 0, powerText: null, powerFired: false, hits: 0, dealt: 0, defeated: false };
   }
 
   /** Effective combat stats including equipment, played cards and fired powers. */
@@ -1038,7 +1154,16 @@ export class Engine {
     s.def += sum('def') + otherSum('enemyDef');
     s.dmg += sum('dmg');
     s.shield = sum('shield');
+    if (combat.stage !== 'pre')
+      for (const m of c.mods)
+        if (m.onFace?.faces.includes(c.face)) {
+          s.atk += m.onFace.mods.atk ?? 0;
+          s.def += m.onFace.mods.def ?? 0;
+          s.dmg += m.onFace.mods.dmg ?? 0;
+        }
+    if (c.mods.some((m) => m.melee) && !c.mods.some((m) => m.replace)) s.type = 'melee';
     if (c.mods.some((m) => m.ranged)) s.type = 'ranged';
+    if (s.type === 'ranged') s.atk -= c.mods.filter((m) => m.meleeOnly).reduce((n, m) => n + (m.atk ?? 0), 0);
     s.firstStrike = c.mods.some((m) => m.firstStrike);
     s.cancelPower = c.mods.some((m) => m.cancelEnemyPower);
     return s;
@@ -1059,6 +1184,7 @@ export class Engine {
       }
       this.onEncounterDefeated(p, m);
     }
+    if (won) await this.winBonuses(p, c.a);
     if (won) {
       if (m.board) {
         const b = m.board;
@@ -1082,9 +1208,95 @@ export class Engine {
     } else if (both) {
       if (source === 'deck') this.decks[m.level].unshift({ kind: 'enc', id: m.id });
     } else if (!m.board) {
-      if (source === 'deck' || source === 'location') await this.placeUndefeated(m, p.space);
+      if (source === 'deck' || source === 'location') await this.placeUndefeated(m, c.space);
     }
     if (c.a.defeated) await this.defeatHero(p);
+  }
+
+  /** Healing cards: heal all, Woe or Bloom, or (Red+) a trip to any city instead. */
+  async restore(p: PlayerState, m: Mods) {
+    if (m.bloom) {
+      if (p.damage === 0) {
+        p.bonusHp += 1;
+        await this.log(`${this.heroName(p)} blooms with vigour (+1 max health until defeated).`, 'good');
+      } else await this.heal(p, 2);
+      return;
+    }
+    if (m.orCity) {
+      const go = await this.ctrl(p).choose(this, p, 'Lanternlight: heal all damage, or travel to any city instead?', [
+        { label: 'Heal all damage', value: false },
+        { label: 'Travel to a city', value: true },
+      ]);
+      if (go) {
+        const city = await this.ctrl(p).chooseSpace(this, p, 'Lanternlight: travel to which city?', CITIES.filter((s) => s !== p.space));
+        p.space = city;
+        this.moveLeft = 0;
+        await this.fx({ t: 'teleport', p: p.idx, to: city, kind: 'rune' });
+        await this.log(`${this.heroName(p)} follows the lantern to ${SPACES[city].name}.`);
+        return;
+      }
+    }
+    await this.heal(p, p.damage);
+  }
+
+  /** Strike rivals at range with a curse or a shockwave (never reaches into a city). */
+  async hex(p: PlayerState, h: NonNullable<Mods['hex']>, name: string) {
+    const inRange = this.players
+      .filter((o) => o !== p && !SPACES[o.space].city && this.distance(p.space, o.space) <= h.range)
+      .sort((a, b) => this.distance(p.space, a.space) - this.distance(p.space, b.space) || b.valor - a.valor);
+    if (!inRange.length) {
+      await this.log(`${name} finds no rival within ${h.range} spaces.`);
+      return;
+    }
+    for (const o of h.all ? inRange : [inRange[0]]) {
+      let dmg = h.dmg ?? 0;
+      if (h.near && this.distance(p.space, o.space) <= h.near.range) dmg += h.near.dmg;
+      let lost = 0;
+      for (let i = 0; i < (h.discard ?? 0) && o.hand.length; i++, lost++) o.discard.push(o.hand.splice(Math.floor(this.rng() * o.hand.length), 1)[0]);
+      const parts = [dmg ? `${dmg} damage` : '', lost ? `${lost} card${lost > 1 ? 's' : ''} discarded` : ''].filter(Boolean).join(', ');
+      await this.log(`${name} strikes ${this.heroName(o)}${parts ? ` (${parts})` : ''}.`, 'bad');
+      if (dmg && (await this.damage(o, dmg))) await this.defeatHero(o);
+      if (this.stopped) return;
+    }
+  }
+
+  /** Take cards back from the discard pile (not the card that did it). */
+  async recall(p: PlayerState, n: number, self: string) {
+    for (let i = 0; i < n; i++) {
+      const opts = [...new Set(p.discard.filter((c) => c !== self))];
+      if (!opts.length) return;
+      const pick = await this.ctrl(p).choose(this, p, 'Second Wind: take a card back from your discard pile',
+        opts.map((c) => ({ label: ABILITIES[c].name, value: c, detail: ABILITIES[c].text })));
+      p.discard.splice(p.discard.indexOf(pick), 1);
+      p.hand.push(pick);
+      await this.log(`${this.heroName(p)} takes back ${ABILITIES[pick].name}.`, 'good');
+    }
+  }
+
+  /** Remove the nearest aggro foe within the movement roll; it returns to the bottom of its deck. */
+  async purge(p: PlayerState) {
+    const range = this.rolledMove;
+    const hit = this.undefeated
+      .filter((u): u is Undefeated => !!u && u.aggro && this.distance(p.space, u.space) <= range)
+      .sort((a, b) => this.distance(p.space, a.space) - this.distance(p.space, b.space))[0];
+    if (!hit) {
+      await this.log(`No aggro foe within ${range} spaces.`);
+      return;
+    }
+    this.undefeated[hit.slot] = null;
+    this.decks[MONSTERS[hit.monster].level].unshift({ kind: 'enc', id: hit.monster });
+    await this.fx({ t: 'undefeatedRemoved', slot: hit.slot });
+    await this.log(`${this.heroName(p)} hunts down ${MONSTERS[hit.monster].name}.`, 'good');
+  }
+
+  async winBonuses(p: PlayerState, side: Combatant) {
+    const heal = side.mods.reduce((n, m) => n + (m.healOnWin ?? 0), 0);
+    const energy = side.mods.reduce((n, m) => n + (m.energyOnWin ?? 0), 0);
+    if (heal) await this.heal(p, heal);
+    if (energy) {
+      p.bonusEnergy += energy;
+      await this.log(`${this.heroName(p)} stores ${energy} energy for next turn.`, 'good');
+    }
   }
 
   async placeUndefeated(m: MonsterDef, space: string) {
@@ -1123,6 +1335,7 @@ export class Engine {
     if (aDown !== dDown) {
       const winner = aDown ? d : a;
       const loser = aDown ? a : d;
+      await this.winBonuses(winner, aDown ? c.d : c.a);
       for (const qi of winner.quests) if (QUESTS[qi.id].req.type === 'duel') qi.progress++;
       if (loser.bag.length) {
         const item = await this.ctrl(winner).choose(this, winner, `Take one item from ${this.heroName(loser)}'s bag`,
@@ -1160,14 +1373,64 @@ export class Engine {
   async runCombat(c: Combat) {
     this.combat = c;
     await this.fx({ t: 'combatStart', c });
+    // battle stances are declared before any card is played
+    for (const side of [c.d, c.a]) {
+      const h = side.hero;
+      const st = h && this.stanceMods(h);
+      if (!h || !st) continue;
+      const def = HEROES[h.hero].stance!;
+      h.frenzy = await this.ctrl(h).choose(this, h, `Battle stance: fight Steady or in ${def.name}?`, [
+        { label: 'Steady', value: false, detail: 'No change to your stats' },
+        { label: def.name, value: true, detail: def.text },
+      ]);
+      if (h.frenzy) {
+        side.mods.push(st);
+        await this.log(`${this.heroName(h)} enters ${def.name}!`, 'epic');
+      }
+      await this.fx({ t: 'formChanged', p: h.idx });
+    }
     // pre-roll windows: defender first
     if (c.d.hero) await this.ctrl(c.d.hero).combatWindow(this, c.d.hero, c, 'pre');
     await this.ctrl(c.a.hero!).combatWindow(this, c.a.hero!, c, 'pre');
+    const breaker = [c.a, c.d].find((x) => x.mods.some((m) => m.breakOff));
+    if (breaker) {
+      c.brokeOff = true;
+      c.stage = 'resolved';
+      c.result = 'draw';
+      await this.log(`${breaker.name} breaks off the fight — nobody is hurt.`, 'info');
+      await this.fx({ t: 'combatEnd', c });
+      this.combat = null;
+      for (const x of [c.a, c.d]) if (x.hero) x.hero.frenzy = false;
+      const h = breaker.hero;
+      if (h && breaker.mods.some((m) => m.sidestep)) {
+        const opts = SPACES[h.space].links.filter((s) => this.canEnter(h, s));
+        if (opts.length) {
+          const to = await this.ctrl(h).chooseSpace(this, h, 'Sidestep: step to a neighbouring space', opts);
+          h.space = to;
+          await this.fx({ t: 'teleport', p: h.idx, to, kind: 'map' });
+        }
+      }
+      return;
+    }
     // roll
     c.a.face = this.d6();
     c.d.face = this.d6();
     c.stage = 'rolled';
     await this.fx({ t: 'combatRoll', c });
+    for (const side of [c.d, c.a]) {
+      const h = side.hero;
+      if (!h || !HEROES[h.hero].faith || !h.lantern || side.face !== 2) continue;
+      const use = await this.ctrl(h).choose(this, h, 'Faith: turn your roll of 2 into a 4?', [
+        { label: 'Use the lantern (2 → 4)', value: true },
+        { label: 'Keep it lit', value: false },
+      ]);
+      if (!use) continue;
+      side.face = 4;
+      h.lantern = false;
+      await this.log(`${this.heroName(h)}'s lantern flares — the 2 becomes a 4.`, 'good');
+      await this.fx({ t: 'combatRoll', c });
+      await this.fx({ t: 'formChanged', p: h.idx });
+    }
     if (c.d.hero) await this.ctrl(c.d.hero).combatWindow(this, c.d.hero, c, 'post');
     await this.ctrl(c.a.hero!).combatWindow(this, c.a.hero!, c, 'post');
     // powers: defender first
@@ -1200,6 +1463,7 @@ export class Engine {
           tgt.mods.push({ shield: -used });
         }
         if (hit && dmg > 0) {
+          atk.dealt += dmg;
           tgt.hits += dmg;
           if (tgt.hero) {
             tgt.hero.damage += dmg;
@@ -1207,6 +1471,17 @@ export class Engine {
           }
         }
         await this.fx({ t: 'combatStrike', c, side: atk.side, hit, dmg, total, vs: et.def, step });
+        const back = tgt.mods.reduce((n, m) => n + (m.retaliate ?? 0), 0);
+        if (hit && back > 0 && !this.isDown(tgt, c) && !this.isDown(atk, c)) {
+          atk.hits += back;
+          tgt.dealt += back;
+          if (atk.hero) {
+            atk.hero.damage += back;
+            await this.fx({ t: 'damage', p: atk.hero.idx, amount: back });
+          }
+          await this.fx({ t: 'combatPower', c, side: tgt.side, text: `Retaliates for ${back} damage!` });
+          await this.log(`${tgt.name.split(' ')[0]} strikes back for ${back} damage.`, 'good');
+        }
         if (first) this.markDowns(c);
       }
       this.markDowns(c);
@@ -1215,6 +1490,15 @@ export class Engine {
     c.result = c.a.defeated && c.d.defeated ? 'both' : c.d.defeated ? 'won' : c.a.defeated ? 'lost' : 'draw';
     await this.fx({ t: 'combatEnd', c });
     this.combat = null;
+    for (const side of [c.a, c.d]) {
+      const h = side.hero;
+      if (!h) continue;
+      if (h.frenzy) {
+        h.frenzy = false;
+        await this.fx({ t: 'formChanged', p: h.idx });
+      }
+      if (side.dealt > 0 && side.mods.some((m) => m.drawOnHit)) await this.draw(h, side.dealt);
+    }
   }
 
   isDown(x: Combatant, c: Combat) {

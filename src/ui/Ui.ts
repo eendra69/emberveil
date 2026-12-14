@@ -15,8 +15,8 @@ const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySe
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const mask = (id: IconId) => `--m:url(${iconUrl(id, '#fff', '#fff', 64)})`;
 
-export function heroArt(hero: string, level = 0) {
-  return `url(${artUrl(heroArtName(hero, level))})`;
+export function heroArt(hero: string, level = 0, shifted = false) {
+  return `url('${artUrl(heroArtName(hero, level, shifted))}')`;
 }
 
 /** Illustration for an event card, or null when none exists. */
@@ -87,14 +87,14 @@ export class Ui {
     const el = $('#players');
     el.innerHTML = g.players.map((p) => {
       const h = HEROES[p.hero];
-      const max = g.baseStats(p).hp;
+      const max = g.baseStats(p).hp + p.bonusHp;
       const hp = Array.from({ length: max }, (_, i) => {
         const blighted = p.blight && i === max - 1;
         const lost = i >= max - p.damage - (p.blight ? 1 : 0) && !blighted;
         return `<i class="${blighted ? 'blight' : lost ? 'lost' : ''}"></i>`;
       }).join('');
       return `<div class="plate ${g.turn === p.idx ? 'active' : ''}" style="--c:${h.color};--lc:${LEVEL_COLORS[p.level]}" data-p="${p.idx}">
-        <div class="por" style="background-image:${heroArt(p.hero, p.level)}"><span class="lvl" title="${LEVEL_NAMES[p.level]} level"></span></div>
+        <div class="por" style="background-image:${heroArt(p.hero, p.level, p.shifted)}"><span class="lvl" title="${LEVEL_NAMES[p.level]} level"></span></div>
         <div class="nm">${esc(h.name.split(' ')[0])}<small>${p.human ? 'You' : 'Rival'} · ${LEVEL_NAMES[p.level]}</small></div>
         <div class="hp" title="Health ${max - p.damage - (p.blight ? 1 : 0)}/${max}">${hp}</div>
         <div class="valor"><span class="star">★ ${p.valor}</span><span class="vbar"><b style="width:${Math.min(100, (p.valor / WIN_VALOR) * 100)}%"></b></span><span>${WIN_VALOR}</span></div>
@@ -137,19 +137,31 @@ export class Ui {
     const s = g.baseStats(p);
     const w = p.weapon ? ITEMS[p.weapon] : null;
     const a = p.armor ? ITEMS[p.armor] : null;
-    const atk = w?.atk ?? s.atk;
-    const type = w?.type ?? s.type;
-    const def = a?.def ?? s.def;
+    const stance = p.frenzy ? g.stanceMods(p) : null;
+    const last = stance ? [...g.lastingMods(p), stance] : g.lastingMods(p);
+    const add = (k: 'atk' | 'def' | 'dmg') => last.reduce((n, m) => n + ((m[k] as number) ?? 0), 0);
+    const atk = (w?.atk ?? s.atk) + add('atk');
+    const type = last.some((m) => m.melee) ? 'melee' : w?.type ?? s.type;
+    const def = (a?.def ?? s.def) + add('def');
+    const form = h.form && p.shifted ? h.form : null;
+    const vow = p.vow ? ABILITIES[p.vow] : null;
+    const lasting = [
+      form ? `<span class="lasting form" title="${esc(form.text)}">${esc(form.name)}</span>` : '',
+      p.frenzy && h.stance ? `<span class="lasting frenzy" title="${esc(h.stance.text)}">${esc(h.stance.name)}</span>` : '',
+      h.faith && p.lantern ? `<span class="lasting lantern" title="Faith: one combat roll of 2 becomes a 4">Lantern lit</span>` : '',
+      ...g.activeAttachments(p).map((a) => `<span class="lasting attach" title="${esc(ABILITIES[a.card].text)}">${esc(ABILITIES[a.card].name)}</span>`),
+      vow ? `<span class="lasting vow" title="${esc(vow.improved && p.level >= vow.improved.level ? `${vow.text} ${vow.improved.text}` : vow.text)}">Vow · ${esc(vow.name.replace(/^Vow of /, ''))}</span>` : '',
+    ].join('');
     const hpLeft = g.maxHp(p) - p.damage;
     const isMine = g.turn === p.idx;
     const energy = isMine ? g.energy : 0;
     const energyMax = isMine ? Math.max(g.energy, g.rolledEnergy) : 0;
     $('#hero-card').innerHTML = `
-      <div class="hc-top" style="background-image:${heroArt(p.hero, p.level)};--lc:${LEVEL_COLORS[p.level]}"><div class="hc-name">${esc(h.name)}<small>${LEVEL_NAMES[p.level]} ${h.title}</small></div></div>
+      <div class="hc-top" style="background-image:${heroArt(p.hero, p.level, p.shifted)};--lc:${LEVEL_COLORS[p.level]}"><div class="hc-name">${esc(h.name)}<small>${LEVEL_NAMES[p.level]} ${h.title}</small></div>${lasting ? `<div class="hc-lasting">${lasting}</div>` : ''}</div>
       <div class="hc-stats">
         <div class="stat" title="Attack (${type})"><i style="${mask(type === 'ranged' ? 'bow' : 'sword')}"></i><b>${atk}</b><span>${type === 'ranged' ? 'Ranged' : 'Melee'}</span></div>
         <div class="stat" title="Defense"><i style="${mask('shield')}"></i><b>${def}</b><span>Def</span></div>
-        <div class="stat" title="Damage"><i style="${mask('flame')}"></i><b>${s.dmg}</b><span>Dmg</span></div>
+        <div class="stat" title="Damage"><i style="${mask('flame')}"></i><b>${s.dmg + add('dmg')}</b><span>Dmg</span></div>
         <div class="stat" title="Health"><i style="${mask('heart')}"></i><b>${hpLeft}</b><span>of ${g.maxHp(p)}</span></div>
       </div>
       <div class="hc-res">
@@ -398,7 +410,7 @@ export class Ui {
       const h = HEROES[x.hero.hero];
       color = h.color;
       sub = `${LEVEL_NAMES[x.hero.level]} ${h.title}${x.side === 'd' ? ' · Defender' : ''}`;
-      art = heroArt(x.hero.hero, x.hero.level);
+      art = heroArt(x.hero.hero, x.hero.level, x.hero.shifted);
       const w = x.hero.weapon && g.canEquip(x.hero, x.hero.weapon) ? ITEMS[x.hero.weapon] : null;
       if (w?.power && 'faces' in w.power) power = `${w.name}: ${w.power.text}`;
       const max = g.maxHp(x.hero);

@@ -153,6 +153,14 @@ h2, h3, .serif { font-family: var(--serif); letter-spacing: 0.02em; }
 #hero-card .hc-top::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 30%, rgba(14,10,8,.95)); }
 #hero-card .hc-name { position: absolute; left: 10px; bottom: 6px; z-index: 1; font-family: var(--serif); font-weight: 700; line-height: 1.05; }
 #hero-card .hc-name small { display: block; font-family: var(--sans); font-size: 0.66rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--lc); }
+#hero-card .hc-lasting { position: absolute; right: 8px; top: 8px; z-index: 1; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+#hero-card .lasting { font-size: 0.62rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; padding: 2px 7px; border-radius: 999px;
+  background: rgba(14,10,8,.82); border: 1px solid var(--gold, #d8ab5a); color: #f3e2b0; white-space: nowrap; }
+#hero-card .lasting.form { border-color: #5fae5a; color: #b9f0a8; }
+#hero-card .lasting.vow { border-color: #e6c35a; color: #ffe39a; }
+#hero-card .lasting.lantern { border-color: #b48cff; color: #e2d2ff; }
+#hero-card .lasting.frenzy { border-color: #ff5a5a; color: #ffb3b3; }
+#hero-card .lasting.attach { border-color: #9fb4c8; color: #dde8f2; }
 #hero-card .hc-stats { display: grid; grid-template-columns: repeat(4, 1fr); text-align: center; padding: 6px 4px 4px; gap: 2px; }
 .stat { display: grid; justify-items: center; font-variant-numeric: tabular-nums; }
 .stat i { width: 18px; height: 18px; background: var(--gold-hi); -webkit-mask: var(--m) center/contain no-repeat; mask: var(--m) center/contain no-repeat; }
@@ -320,7 +328,9 @@ h2, h3, .serif { font-family: var(--serif); letter-spacing: 0.02em; }
 #title-loading .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #b07a22, #ffd66e); transition: width 0.3s; }
 #title-setup { display: flex; flex-direction: column; align-items: center; gap: 14px; width: 100%; margin-top: 10vh; }
 #title-setup h2 { margin: 0; font-size: 1rem; letter-spacing: 0.3em; text-transform: uppercase; color: var(--gold-hi); text-shadow: 0 2px 6px #000; }
-#hero-picks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; width: 100%; }
+#hero-picks { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); gap: 12px; width: 100%; }
+#hero-picks.many .hpick .art { aspect-ratio: 3 / 2.3; }
+#hero-picks.many .hpick .info p { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .hpick { position: relative; border-radius: 10px; overflow: hidden; border: 2px solid rgba(216,171,90,.3); background: #120c08; text-align: left; padding: 0;
   transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s; box-shadow: 0 10px 30px rgba(0,0,0,.6); }
 .hpick .art { aspect-ratio: 3 / 3.4; background-size: cover; background-position: 50% 20%; position: relative; }

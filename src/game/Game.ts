@@ -86,6 +86,8 @@ export class Game {
   // ---------------------------------------------------------------- title / setup
   private buildTitle() {
     const picks = $('#hero-picks');
+    picks.classList.toggle('many', HERO_IDS.length > 4);
+    picks.style.setProperty('--cols', String(Math.max(4, Math.ceil(HERO_IDS.length / 2))));
     picks.innerHTML = HERO_IDS.map((id) => {
       const h = HEROES[id];
       const s = h.stats[0];
@@ -128,8 +130,14 @@ export class Game {
     this.abortCurrent();
     const my = ++this.token;
     const others = HERO_IDS.filter((h) => h !== hero);
-    // deterministic rival pick by seed
-    const order = [hero, ...others.sort((a, b) => ((seed >> a.length) & 1) - ((seed >> b.length) & 1)).slice(0, rivals)];
+    // deterministic rival pick by seed (Fisher–Yates on a small LCG)
+    let r = seed >>> 0 || 1;
+    for (let i = others.length - 1; i > 0; i--) {
+      r = (Math.imul(r, 1664525) + 1013904223) >>> 0;
+      const j = r % (i + 1);
+      [others[i], others[j]] = [others[j], others[i]];
+    }
+    const order = [hero, ...others.slice(0, rivals)];
     const g = new Engine(seed, order, 0);
     this.engine = g;
     this.ui.humanIdx = 0;
@@ -220,6 +228,10 @@ export class Game {
     const W = (ms: number) => this.wait(ms, token);
     const isMe = (idx: number) => idx === 0;
     switch (e.t) {
+      case 'formChanged':
+        this.refresh();
+        this.sfx.play('card');
+        break;
       case 'turnStart': {
         this.view.setActive(e.p);
         this.view.focus(g.players[e.p].space, 17);
@@ -615,6 +627,13 @@ export class Game {
       grantItem: async (id: string) => {
         if (!this.engine || !ITEMS[id]) return false;
         await this.engine.gainItem(this.engine.players[0], id);
+        return true;
+      },
+      /** Test-only: put an ability card in the human hero's hand. */
+      grantCard: (id: string) => {
+        if (!this.engine || !ABILITIES[id]) return false;
+        this.engine.players[0].hand.push(id);
+        this.refresh();
         return true;
       },
       /** Test-only: add valor to a hero (can end the game through the normal win path). */

@@ -2,14 +2,16 @@
 // Usage: npx tsx tools/sim-pace.ts 300
 import { Engine } from '../src/game/engine';
 import { AiController } from '../src/game/ai';
-import { HERO_IDS } from '../src/game/content';
+import { pickHeroes } from './pick';
 
 const N = Number(process.argv[2] ?? 300);
 const roundsList: number[] = [];
 const wins: Record<string, number> = {};
+const plays: Record<string, number> = {};
 let timeouts = 0, wyrmWins = 0, bigJumps = 0, runnerUpGap = 0;
 for (let s = 1; s <= N; s++) {
-  const heroes = [...HERO_IDS];
+  const heroes = pickHeroes(s);
+  for (const h of heroes) plays[h] = (plays[h] ?? 0) + 1;
   const g = new Engine(s, heroes, null);
   g.controllers = heroes.map(() => new AiController());
   // Valor held by each player when their turn began, to measure the final-turn jump.
