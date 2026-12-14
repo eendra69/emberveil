@@ -157,7 +157,7 @@ export class Game {
       this.view.setUndefeated(g.undefeated);
       this.view.setLocationEvents(g.locationEvents);
       this.refresh();
-      this.view.overview();
+      this.view.resetView();
       this.ui.banner('The Realm Awaits', `First to ${WIN_VALOR} valor wins`);
       this.ui.log(`A new adventure begins. ${HEROES[hero].name} sets out from ${SPACES[g.players[0].space].name}.`, 'epic');
       await this.wait(1600, my);
@@ -479,12 +479,12 @@ export class Game {
     $('#title-screen').hidden = false;
     this.titleShown = true;
     this.view.setPlayers([], []);
-    this.view.overview();
+    this.view.resetView();
   }
 
   // ---------------------------------------------------------------- system controls
   private bindSystem() {
-    $('#btn-overview').addEventListener('click', () => this.view.overview());
+    $('#btn-overview').addEventListener('click', () => this.view.resetView());
     $('#quests-panel').addEventListener('click', () => $('#quests-panel').classList.toggle('open'));
     $('#btn-sound').addEventListener('click', () => this.toggleMute());
     $('#btn-help').addEventListener('click', () => void this.ui.infoModal('How to play Emberveil', RULES_HTML));
@@ -504,7 +504,7 @@ export class Game {
         }
       } else if (e.key.toLowerCase() === 's') document.querySelector<HTMLButtonElement>('#prompt-btns button[data-v="stay"]')?.click();
       else if (e.key.toLowerCase() === 'r') document.querySelector<HTMLButtonElement>('#prompt-btns button[data-v="rune"]')?.click();
-      else if (e.key.toLowerCase() === 'o') this.view.overview();
+      else if (e.key.toLowerCase() === 'o') this.view.resetView();
       else if (e.key.toLowerCase() === 'm') this.toggleMute();
       else if (e.key.toLowerCase() === 'h') void this.ui.infoModal('How to play Emberveil', RULES_HTML);
     });

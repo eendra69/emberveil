@@ -49,6 +49,9 @@ export class BoardView {
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2(9, 9);
   private focusTarget: THREE.Vector3 | null = null;
+  /** Camera direction (target → camera) to ease back to on a view reset. */
+  private focusDir: THREE.Vector3 | null = null;
+  private static readonly DEFAULT_DIR = new THREE.Vector3(0, 21, 14.5).normalize();
   private focusDistance: number | null = null;
   private time = 0;
   particles!: Particles;
@@ -82,6 +85,7 @@ export class BoardView {
     this.controls.addEventListener('start', () => {
       this.focusTarget = null;
       this.focusDistance = null;
+      this.focusDir = null;
     });
     canvas.addEventListener('pointermove', (e) => this.onPointerMove(e));
     canvas.addEventListener('pointerdown', (e) => {
@@ -968,6 +972,12 @@ export class BoardView {
     this.focusDistance = 25;
   }
 
+  /** Return the camera to the default view: whole board, default angle and rotation. */
+  resetView() {
+    this.overview();
+    this.focusDir = BoardView.DEFAULT_DIR.clone();
+  }
+
   burst(kind: BurstKind, at: THREE.Vector3 | string, scale = 1) {
     const p = typeof at === 'string' ? this.spacePosition(at) : at;
     this.particles.burst(kind, p, scale);
@@ -1016,10 +1026,14 @@ export class BoardView {
       const delta = this.focusTarget.clone().sub(this.controls.target).multiplyScalar(k);
       this.controls.target.add(delta);
       this.camera.position.add(delta);
-      if (this.focusDistance) {
-        const dir = this.camera.position.clone().sub(this.controls.target);
+      if (this.focusDistance || this.focusDir) {
+        let dir = this.camera.position.clone().sub(this.controls.target);
         const len = dir.length();
-        const nl = len + (this.focusDistance - len) * k;
+        const nl = this.focusDistance ? len + (this.focusDistance - len) * k : len;
+        if (this.focusDir) {
+          dir = dir.normalize().lerp(this.focusDir, k).normalize();
+          if (dir.angleTo(this.focusDir) < 1e-3) { dir.copy(this.focusDir); this.focusDir = null; }
+        }
         this.camera.position.copy(this.controls.target).add(dir.setLength(nl));
       }
       if (delta.lengthSq() < 1e-6 && !this.focusDistance) this.focusTarget = null;

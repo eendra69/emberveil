@@ -33,7 +33,7 @@ export const RULES_HTML = `<div class="rules">
 <h4>Falling</h4>
 <p>A defeated hero returns to the nearest city fully healed, but loses tempo. A hero who wins a duel may take one item from the loser's bag.</p>
 <h4>Controls</h4>
-<p>Drag to pan, scroll or pinch to zoom, right-drag to rotate. <b>Space</b> confirms, <b>S</b> stays, <b>O</b> shows the whole board, <b>M</b> mutes, <b>Esc</b> pauses. Hover a space, card or item for details.</p>
+<p>Drag to pan, scroll or pinch to zoom, right-drag to rotate. <b>Space</b> confirms, <b>S</b> stays, <b>O</b> or the map button resets the board to its default view, <b>M</b> mutes, <b>Esc</b> pauses. Hover a space, card or item for details.</p>
 <p><b>Read a card up close:</b> press and hold a card in your hand (finger or mouse) to see it enlarged; let go to close it without playing it. A quick tap or click plays the card.</p>
 <p><b>Hero figures:</b> the pause menu switches heroes on the board between 3D miniatures and flat standees. Standees are lighter on older phones.</p>
 </div>`;
