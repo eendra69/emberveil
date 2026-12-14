@@ -239,7 +239,9 @@ export class Ui {
     hand.innerHTML = p.hand.map((c, i) => this.cardHtml(p, c, i, p.hand.length)).join('');
     this.fitHand();
     hand.querySelectorAll<HTMLElement>('.acard').forEach((el) => {
-      el.addEventListener('click', () => {
+      this.bindCardZoom(el);
+      el.addEventListener('click', (e) => {
+        if (this.zoomSwallowClick) { this.zoomSwallowClick = false; e.preventDefault(); return; }
         if (el.classList.contains('playable')) this.emit({ type: 'card', id: el.dataset.card! });
       });
       el.addEventListener('keydown', (e) => {
@@ -247,6 +249,62 @@ export class Ui {
       });
     });
     void g;
+  }
+
+  private zoomSwallowClick = false;
+  /** Touch-and-hold (or click-and-hold) a hand card to see it enlarged; releasing hides it and does not play the card. */
+  private bindCardZoom(el: HTMLElement) {
+    let timer = 0;
+    let x0 = 0;
+    let y0 = 0;
+    const cancel = () => { window.clearTimeout(timer); timer = 0; };
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+    el.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      x0 = e.clientX; y0 = e.clientY;
+      cancel();
+      timer = window.setTimeout(() => {
+        timer = 0;
+        this.zoomSwallowClick = true;
+        this.showCardZoom(el);
+        const end = () => {
+          this.hideCardZoom();
+          window.removeEventListener('pointerup', end);
+          window.removeEventListener('pointercancel', end);
+          // a click may or may not follow the release; forget the swallow flag soon after
+          window.setTimeout(() => { this.zoomSwallowClick = false; }, 350);
+        };
+        window.addEventListener('pointerup', end);
+        window.addEventListener('pointercancel', end);
+      }, 380);
+    });
+    el.addEventListener('pointermove', (e) => { if (timer && Math.hypot(e.clientX - x0, e.clientY - y0) > 10) cancel(); });
+    el.addEventListener('pointerup', cancel);
+    el.addEventListener('pointercancel', cancel);
+  }
+
+  private showCardZoom(card: HTMLElement) {
+    let layer = document.getElementById('card-zoom');
+    if (!layer) {
+      layer = document.createElement('div');
+      layer.id = 'card-zoom';
+      layer.setAttribute('aria-hidden', 'true');
+      document.body.append(layer);
+    }
+    const clone = card.cloneNode(true) as HTMLElement;
+    clone.classList.remove('dim');
+    clone.removeAttribute('tabindex');
+    clone.style.cssText = '';
+    layer.replaceChildren(clone);
+    // the preview card has its own roomier layout; scale it to fill most of the screen
+    const scale = Math.min((window.innerWidth * 0.8) / clone.offsetWidth, (window.innerHeight * 0.62) / clone.offsetHeight, 2.6);
+    clone.style.setProperty('--zoom', String(scale));
+    layer.classList.add('show');
+    navigator.vibrate?.(12);
+  }
+
+  private hideCardZoom() {
+    document.getElementById('card-zoom')?.classList.remove('show');
   }
 
   /** Overlap cards so the whole hand fits the space beside the hero card and gear. */
