@@ -300,7 +300,7 @@ export class Ui {
     const scale = Math.min((window.innerWidth * 0.8) / clone.offsetWidth, (window.innerHeight * 0.62) / clone.offsetHeight, 2.6);
     clone.style.setProperty('--zoom', String(scale));
     layer.classList.add('show');
-    navigator.vibrate?.(12);
+    if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(12);
   }
 
   private hideCardZoom() {
