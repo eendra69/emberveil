@@ -315,7 +315,9 @@ export class Ui {
     const cw = cards[0].offsetWidth;
     const avail = wrap.clientWidth - 24;
     const n = cards.length;
-    const m = Math.max(-cw * 0.4, Math.min(-10, (avail - n * cw) / (2 * n)));
+    // phones: barely overlap so every title stays readable; the hand row scrolls sideways instead
+    const narrow = window.innerWidth <= 520;
+    const m = narrow ? Math.max(-3, Math.min(4, (avail - n * cw) / (2 * n))) : Math.max(-cw * 0.4, Math.min(-10, (avail - n * cw) / (2 * n)));
     for (const c of cards) c.style.margin = `${c.style.marginTop || '0px'} ${m}px 0`;
   }
 

@@ -149,10 +149,12 @@ export class DiceLayer {
       const q1 = new THREE.Quaternion().setFromEuler(new THREE.Euler(e[0], e[1], e[2]));
       const yaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (Math.random() - 0.5) * 0.7);
       q1.premultiply(yaw);
-      const spread = 1.25;
+      // on portrait screens the combat dice land either side of the VS sigil, clear of the step log below it
+      const portrait = aspect < 0.9;
+      const spread = portrait ? 2.4 : 1.25;
       const halfW = 15.6 * Math.tan((this.camera.fov * Math.PI) / 360) * aspect;
       const x = region === 'low' ? Math.min(halfW * 0.5, 3.6) : (i - (n - 1) / 2) * spread;
-      const z = region === 'low' ? 0.1 : 1.1;
+      const z = region === 'low' ? 0.1 : portrait ? -0.45 : 1.1;
       const side = d.kind === 'black' ? 1 : -1;
       const from = new THREE.Vector3(x + side * 6, 4, z + 5);
       mesh.position.copy(from);
@@ -199,7 +201,9 @@ export class DiceLayer {
     const w = this.canvas.clientWidth;
     const h = this.canvas.clientHeight;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    if (this.canvas.width === Math.floor(w * dpr) && this.canvas.height === Math.floor(h * dpr)) return;
+    if (!w || !h) return;
+    // the camera must follow the canvas shape even when the backing store already has the right size
+    if (this.canvas.width === Math.floor(w * dpr) && this.canvas.height === Math.floor(h * dpr) && Math.abs(this.camera.aspect - w / h) < 1e-3) return;
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;

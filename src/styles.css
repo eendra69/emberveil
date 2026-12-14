@@ -343,7 +343,7 @@ h2, h3, .serif { font-family: var(--serif); letter-spacing: 0.02em; }
 .hpick .art::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 50%, rgba(12,8,6,.97)); }
 .hpick .info { position: relative; margin-top: -64px; padding: 0 10px 10px; z-index: 1; }
 .hpick .info b { display: block; font-family: var(--serif); font-size: 1.05rem; }
-.hpick .info small { display: block; font-size: 0.64rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--c); }
+.hpick .info small { display: block; font-size: 0.64rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--c); text-shadow: 0 1px 2px #000, 0 0 6px #000, 0 0 10px rgba(0,0,0,.8); }
 .hpick .info p { margin: 4px 0 6px; font-size: 0.72rem; line-height: 1.3; color: var(--ink-dim); min-height: 2.6em; }
 .hpick .info .row { display: flex; gap: 8px; font-size: 0.7rem; font-variant-numeric: tabular-nums; color: var(--ink); }
 .hpick:hover { transform: translateY(-4px); border-color: var(--c); }
@@ -456,7 +456,43 @@ h2, h3, .serif { font-family: var(--serif); letter-spacing: 0.02em; }
     flex-direction: row; align-items: center; gap: 8px; padding: 7px 8px 7px 10px; }
   #prompt p { font-size: 0.8rem; flex: 1; min-width: 0; }
   #prompt-btns { flex: none; flex-direction: column; justify-content: center; }
+  #prompt { animation-name: promptInMobile; }
+  /* top plates must clear the four system buttons */
+  #players { right: calc(var(--safe-r) + 152px); }
+  /* hand cards: show the effect text; the level bonus is in the hold-to-enlarge view */
+  #hand .acard .imp { display: none; }
+  #hand .acard .art { height: 28px; margin-bottom: 3px; }
+  #hand .acard .tx { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; font-size: 0.62rem; line-height: 1.2; }
+  /* gear names large enough to read */
+  #gear .item b, #gear .bag-strip .item b { font-size: 0.56rem; line-height: 1.1; }
+  #gear .item.has-art { grid-template-rows: 24px auto auto; padding-top: 2px; }
+  #gear .item img.art { width: 24px; height: 24px; }
+  #gear .item b { -webkit-line-clamp: 2; line-clamp: 2; max-width: 48px; }
+  #gear .item.has-art.equipped { grid-template-rows: 19px auto auto; padding-top: 1px; }
+  #gear .item.equipped img.art { width: 19px; height: 19px; }
+  #gear .item.equipped span { line-height: 1; }
+  /* banners wrap instead of running off the screen */
+  #banner { width: 92vw; }
+  #banner .bn { white-space: normal; font-size: 1.55rem; line-height: 1.15; }
+  #banner .bn small { letter-spacing: 0.12em; line-height: 1.35; margin-top: 4px; }
+  /* combat: keep the round bar off the combatant cards, and make the step log solid */
+  body.in-combat #topbar { visibility: hidden; }
+  #combat { padding-top: calc(var(--safe-t) + 88px); }
+  .combatant .art { aspect-ratio: 1.7 / 1; }
+  #cb-result { font-size: 1.5rem; min-height: 1.9rem; }
+  #cb-steps li { background: rgba(14, 9, 6, 0.86); border-color: rgba(255,255,255,.14); font-size: 0.8rem; color: var(--ink); }
+  #cb-steps li.miss { color: #cdbfa6; }
+  /* title: three lines of hero description */
+  #hero-picks.many .hpick .info p { -webkit-line-clamp: 3; line-clamp: 3; min-height: 3.9em; }
+  /* end screen: five columns must fit a phone */
+  .end-card .wpor { width: 104px; height: 104px; }
+  .end-card h2 { font-size: 2rem; }
+  .end-table { font-size: 0.74rem; table-layout: fixed; }
+  .end-table td, .end-table th { padding: 6px 3px; }
+  .end-table th { font-size: 0.56rem; letter-spacing: 0.04em; }
+  .end-table th:first-child, .end-table td:first-child { width: 34%; }
 }
+@keyframes promptInMobile { from { opacity: 0; transform: translateY(8px); } }
 /* touch-and-hold card preview */
 .acard { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 #card-zoom { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; pointer-events: none; opacity: 0;
@@ -492,4 +528,5 @@ h2, h3, .serif { font-family: var(--serif); letter-spacing: 0.02em; }
 body.in-combat #hud { z-index: 31; }
 body.in-combat #side, body.in-combat #banner { visibility: hidden; }
 body.in-combat #players { opacity: 0.55; }
+#end-screen { z-index: 50; } /* above the dice layer (40) */
 #modal { z-index: 85; } /* above the title screen (80) so "How to play" shows there too */
