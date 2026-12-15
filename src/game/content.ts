@@ -166,7 +166,7 @@ ab({ id: 'o_dream', name: 'Dreamwalk', cost: 1, timing: 'combat', text: 'Enemy -
 ab({ id: 'o_vines', name: 'Grasping Vines', cost: 1, timing: 'combat', text: 'Strike first: you resolve before the enemy.', mods: { firstStrike: true },
   improved: { level: 2, text: 'Also enemy -1 defense.', mods: { enemyDef: -1 } } });
 // Aldric — Oathkeeper
-ab({ id: 'a_vwrath', name: 'Vow of Wrath', cost: 1, timing: 'move', vow: true, text: 'VOW: +1 attack in every combat until another Vow replaces it.', mods: { atk: 1 },
+ab({ id: 'a_vwrath', name: 'Vow of Wrath', cost: 1, timing: 'move', vow: true, text: 'VOW: +1 attack in every combat until another Vow replaces it or you are defeated.', mods: { atk: 1 },
   improved: { level: 3, text: '+1 attack and +1 damage.', mods: { dmg: 1 } } });
 ab({ id: 'a_vzeal', name: 'Vow of Zeal', cost: 1, timing: 'move', vow: true, text: 'VOW: +1 damage when your combat die shows ★.', mods: { onFace: { faces: [6], mods: { dmg: 1 } } },
   improved: { level: 2, text: 'On 5-★.', mods: { onFace: { faces: [5, 6], mods: { dmg: 1 } } } } });
@@ -245,11 +245,11 @@ ab({ id: 'y_press', name: 'Pressing Assault', cost: 1, timing: 'combat', text: '
 ab({ id: 'y_rampage', name: 'Rampage', cost: 1, timing: 'combat', text: '+1 attack in melee.', mods: { atk: 1, meleeOnly: true } });
 ab({ id: 'y_sidestep', name: 'Sidestep', cost: 1, timing: 'combat', text: 'Before the roll: BREAK OFF and step to a neighbouring space.', mods: { breakOff: true, sidestep: true } });
 ab({ id: 'y_resolve', name: 'Grim Resolve', cost: 1, timing: 'combat', text: '+2 attack, -1 defense.', mods: { atk: 2, def: -1 } });
-ab({ id: 'y_charge', name: 'Charge', cost: 0, timing: 'move', text: '+1 movement.', mods: { move: 1 },
+ab({ id: 'y_charge', name: 'Forward Rush', cost: 0, timing: 'move', text: '+1 movement.', mods: { move: 1 },
   improved: { level: 1, text: 'Also draw 1.', mods: { draw: 1 } } });
 ab({ id: 'y_cyclone', name: 'Steel Cyclone', cost: 2, timing: 'move', text: 'HEX ALL: every rival within 2 spaces (not in a city) takes 1 damage.',
   mods: { hex: { range: 2, dmg: 1, all: true } }, improved: { level: 1, text: 'Rivals on your space take 1 more.', mods: { hex: { range: 2, dmg: 1, all: true, near: { range: 0, dmg: 1 } } } } });
-ab({ id: 'y_quake', name: 'Earthsplitter', cost: 1, timing: 'move', text: 'HEX ALL: every rival within 3 spaces (not in a city) takes 1 damage.',
+ab({ id: 'y_quake', name: 'Seismic Stomp', cost: 1, timing: 'move', text: 'HEX ALL: every rival within 3 spaces (not in a city) takes 1 damage.',
   mods: { hex: { range: 3, dmg: 1, all: true } }, improved: { level: 3, text: 'Rivals within 1 space take 1 more.', mods: { hex: { range: 3, dmg: 1, all: true, near: { range: 1, dmg: 1 } } } } });
 ab({ id: 'y_iron', name: 'Iron Constitution', cost: 2, timing: 'move', text: '+1 max health until you are defeated.', mods: { fortify: 1 } });
 ab({ id: 'y_retribution', name: 'Retribution', cost: 1, timing: 'combat', text: 'Whoever hits you takes 2 damage back.', mods: { retaliate: 2 },
@@ -409,7 +409,7 @@ it({ id: 'short_bow', name: 'Hunter Shortbow', level: 0, kind: 'weapon', atk: 4,
 it({ id: 'padded_vest', name: 'Padded Vest', level: 0, kind: 'armor', def: 5, tag: 'cloth', potions: ['health'] });
 it({ id: 'hide_jerkin', name: 'Hide Jerkin', level: 0, kind: 'armor', def: 5, tag: 'leather', potions: ['health', 'swift'] });
 it({ id: 'lucky_coin', name: 'Lucky Copper', level: 0, kind: 'bag', potions: ['mana', 'swift'],
-  power: { passive: true, text: '+1 attack in combat.', mods: { atk: 1 } } });
+  power: { passive: true, text: '+1 attack in combat (from its level).', mods: { atk: 1 } } });
 it({ id: 'herb_pouch', name: 'Herb Pouch', level: 0, kind: 'bag', potions: ['health', 'health'] });
 // green
 it({ id: 'ranger_blade', name: 'Ranger Longsword', level: 1, kind: 'weapon', atk: 4, type: 'melee', tag: 'blade', potions: ['health'],
@@ -421,7 +421,7 @@ it({ id: 'yew_bow', name: 'Yew Longbow', level: 1, kind: 'weapon', atk: 5, type:
 it({ id: 'chain_shirt', name: 'Chain Shirt', level: 1, kind: 'armor', def: 6, tag: 'mail', potions: ['health'] });
 it({ id: 'silk_robe', name: 'Spellsilk Robe', level: 1, kind: 'armor', def: 6, tag: 'cloth', potions: ['mana'] });
 it({ id: 'ward_charm', name: 'Warding Charm', level: 1, kind: 'bag', potions: ['health', 'mana'],
-  power: { passive: true, text: '+1 defense in combat.', mods: { def: 1 } } });
+  power: { passive: true, text: '+1 defense in combat (from its level).', mods: { def: 1 } } });
 it({ id: 'wolf_fang', name: 'Wolf-Fang Totem', level: 1, kind: 'bag', potions: ['swift', 'swift'] });
 // yellow
 it({ id: 'sun_saber', name: 'Sunforged Saber', level: 2, kind: 'weapon', atk: 6, type: 'melee', tag: 'blade', potions: ['health'] });
@@ -432,7 +432,7 @@ it({ id: 'harpy_bow', name: 'Harpy-Wing Bow', level: 2, kind: 'weapon', atk: 6, 
 it({ id: 'scale_mail', name: 'Scorpid Scale Mail', level: 2, kind: 'armor', def: 7, tag: 'mail', potions: ['health'] });
 it({ id: 'dune_leathers', name: 'Dune Leathers', level: 2, kind: 'armor', def: 7, tag: 'leather', potions: ['swift'] });
 it({ id: 'gold_idol', name: 'Golden Idol', level: 2, kind: 'bag', potions: ['mana', 'health'],
-  power: { passive: true, text: '+1 damage in combat.', mods: { dmg: 1 } } });
+  power: { passive: true, text: '+1 damage in combat (from its level).', mods: { dmg: 1 } } });
 // red
 it({ id: 'cinder_blade', name: 'Cinderheart Blade', level: 3, kind: 'weapon', atk: 7, type: 'melee', tag: 'blade', potions: ['health'],
   power: { faces: [6], text: 'On ★: +1 damage.', mods: { dmg: 1 } } });
@@ -443,7 +443,7 @@ it({ id: 'wyrm_bow', name: 'Wyrmsinew Bow', level: 3, kind: 'weapon', atk: 7, ty
 it({ id: 'obsidian_plate', name: 'Obsidian Plate', level: 3, kind: 'armor', def: 9, tag: 'plate', potions: ['health'] });
 it({ id: 'ember_cloak', name: 'Emberweave Cloak', level: 3, kind: 'armor', def: 8, tag: 'cloth', potions: ['mana'] });
 it({ id: 'flame_heart', name: 'Heart of Flame', level: 3, kind: 'bag', potions: ['health', 'mana', 'swift'],
-  power: { passive: true, text: '+1 attack and +1 damage.', mods: { atk: 1, dmg: 1 } } });
+  power: { passive: true, text: '+1 attack and +1 damage (from its level).', mods: { atk: 1, dmg: 1 } } });
 // board rewards
 it({ id: 'bog_hide', name: 'Mirefang Hide', level: 1, kind: 'armor', def: 6, tag: 'leather', potions: ['health'] });
 it({ id: 'heartwood', name: 'Heartwood Bow', level: 2, kind: 'weapon', atk: 6, type: 'ranged', tag: 'bow', potions: ['swift'] });
@@ -451,7 +451,7 @@ it({ id: 'khaz_plate', name: 'Sandreaver Plate', level: 3, kind: 'armor', def: 8
 // expansion rewards
 it({ id: 'smokeiron_cuirass', name: 'Smokeiron Cuirass', level: 3, kind: 'armor', def: 9, tag: 'mail', potions: ['health'] });
 it({ id: 'artificer_lens', name: "Artificer's Lens", level: 3, kind: 'bag', potions: ['mana'],
-  power: { passive: true, text: '+1 attack and +1 defense.', mods: { atk: 1, def: 1 } } });
+  power: { passive: true, text: '+1 attack and +1 defense (from its level).', mods: { atk: 1, def: 1 } } });
 it({ id: 'runebrand_sword', name: 'Runebrand Sword', level: 3, kind: 'weapon', atk: 8, type: 'melee', tag: 'blade', potions: ['health'] });
 it({ id: 'emberbelly_staff', name: 'Emberbelly Staff', level: 3, kind: 'weapon', atk: 8, type: 'ranged', tag: 'staff', potions: ['mana'] });
 it({ id: 'rimescale_plate', name: 'Rimescale Breastplate', level: 3, kind: 'armor', def: 9, tag: 'plate', potions: ['health'] });
@@ -608,7 +608,7 @@ function qu(def: QuestDef) {
 // starting
 qu({ id: 'sq_watch', name: 'Light the Watchfire', tier: 'start', valor: 1, text: 'Travel to the Old Watchtower.', req: { type: 'travel', space: 'watchtower' } });
 qu({ id: 'sq_ford', name: 'Ferryman’s Toll', tier: 'start', valor: 1, text: 'Collect the toll token at Duskmere Ford.', req: { type: 'collect', space: 'duskmere' } });
-qu({ id: 'sq_vermin', name: 'Vermin Cull', tier: 'start', valor: 1, text: 'Defeat 2 Grey encounters.', req: { type: 'defeat', level: 0, count: 2 }, reward: { draw: 1 } });
+qu({ id: 'sq_vermin', name: 'Vermin Cull', tier: 'start', valor: 1, text: 'Defeat 2 Grey encounters (Grey only).', req: { type: 'defeat', level: 0, count: 2, exact: true }, reward: { draw: 1 } });
 qu({ id: 'sq_moss', name: 'Mossgate Supplies', tier: 'start', valor: 1, text: 'Collect the supply crate at Mossgate.', req: { type: 'collect', space: 'mossgate' } });
 qu({ id: 'sq_fen', name: 'Fenwick Lanterns', tier: 'start', valor: 1, text: 'Travel to Fenwick Crossing.', req: { type: 'travel', space: 'fenwick' } });
 qu({ id: 'sq_briar', name: 'Briar Hollow Rumours', tier: 'start', valor: 1, text: 'Collect the letter at Briar Hollow.', req: { type: 'collect', space: 'briarhollow' } });
@@ -644,7 +644,7 @@ qu({ pack: 'grimma', id: 'gq_sparks', name: 'Sparks at Millbrook', tier: 'start'
 qu({ pack: 'grimma', id: 'gq_uprising', name: 'The Forgeslag Uprising', tier: 'elite', valor: 1, text: 'Defeat 2 Green (or higher) encounters.', req: { type: 'defeat', level: 1, count: 2 }, reward: { item: 2 } });
 qu({ pack: 'grimma', id: 'gq_ogre', name: 'Ogre in the Ashes', tier: 'elite', valor: 2, text: 'Defeat 2 Red encounters.', req: { type: 'defeat', level: 3, count: 2 } });
 qu({ pack: 'grimma', id: 'gq_lens', name: 'Lens of the Architect', tier: 'elite', valor: 2, text: 'Collect the lens at Ochre Spire.', req: { type: 'collect', space: 'ochrespire' } });
-qu({ pack: 'saelith', id: 'dq_reedfin', name: 'Reedfin Raid', tier: 'start', valor: 1, text: 'Defeat 2 Grey encounters.', req: { type: 'defeat', level: 0, count: 2 }, reward: { draw: 1 } });
+qu({ pack: 'saelith', id: 'dq_reedfin', name: 'Reedfin Raid', tier: 'start', valor: 1, text: 'Defeat 2 Grey encounters (Grey only).', req: { type: 'defeat', level: 0, count: 2, exact: true }, reward: { draw: 1 } });
 qu({ pack: 'saelith', id: 'dq_brawl', name: 'The Alehall Brawl', tier: 'elite', valor: 2, text: 'Defeat a rival hero in a duel.', req: { type: 'duel' } });
 qu({ pack: 'saelith', id: 'dq_temple', name: 'The Sunken Temple', tier: 'elite', valor: 2, text: 'Collect the idol at Dustwind Ruins.', req: { type: 'collect', space: 'dustwind' } });
 qu({ pack: 'saelith', id: 'dq_hundred', name: 'Dance of a Hundred Blades', tier: 'elite', valor: 1, text: 'Defeat 3 encounters of any level.', req: { type: 'defeat', level: 0, count: 3 } });
@@ -658,8 +658,8 @@ export const DISCOVERIES: Record<string, DiscoveryDef> = {
   rune: { id: 'rune', name: 'Homeward Rune', keep: true, icon: 'rune', text: 'Keep. Instead of moving, discard to travel to any city.' },
   eye: { id: 'eye', name: 'Seer’s Eye', keep: true, icon: 'eye', text: 'Keep. During movement, discard to remove a hidden discovery anywhere.' },
   boots: { id: 'boots', name: 'Gearwing Boots', keep: true, icon: 'boots', text: 'Keep. Discard to reroll your movement or combat die.' },
-  peddler: { id: 'peddler', name: 'Wandering Peddler', keep: true, icon: 'pack', text: 'Keep. During movement, discard to swap a bag item with a rival.' },
-  ambush: { id: 'ambush', name: 'Ambush', keep: false, icon: 'dagger', text: 'If you fight this turn, your foe’s attack is ranged and deals +1 damage.' },
+  peddler: { id: 'peddler', name: 'Wandering Peddler', keep: true, icon: 'pack', text: 'Keep. During movement, discard to take an item from a rival’s bag; that rival then takes one from yours, if you have any.' },
+  ambush: { id: 'ambush', name: 'Ambush', keep: false, icon: 'dagger', text: 'If you fight an encounter this turn (not a duel), its attack is ranged and deals +1 damage.' },
   map: { id: 'map', name: 'Misleading Map', keep: false, icon: 'map', text: 'The rival on your right moves you up to 2 spaces.' },
   leech: { id: 'leech', name: 'Mana Leech', keep: false, icon: 'leech', text: 'Discard 2 random ability cards.' },
   blight: { id: 'blight', name: 'Blight', keep: false, icon: 'skull', text: 'Max health -1 until you are defeated or take a Greater Remedy.' },

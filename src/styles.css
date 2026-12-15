@@ -460,9 +460,12 @@ h2, h3, .serif { font-family: var(--serif); letter-spacing: 0.02em; }
   /* top plates must clear the four system buttons */
   #players { right: calc(var(--safe-r) + 152px); }
   /* hand cards: show the effect text; the level bonus is in the hold-to-enlarge view */
-  #hand .acard .imp { display: none; }
+  /* phones: the improved line shrinks to a level tag; hold the card to read the full text */
+  #hand .acard .imp { display: inline-block; align-self: flex-start; font-size: 0; line-height: 1; padding: 2px 4px; margin-top: 2px; }
+  #hand .acard .imp b { font-size: 0.56rem; letter-spacing: 0.02em; }
+  #hand .acard .imp.locked { opacity: 0.6; }
   #hand .acard .art { height: 28px; margin-bottom: 3px; }
-  #hand .acard .tx { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; font-size: 0.62rem; line-height: 1.2; }
+  #hand .acard .tx { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; font-size: 0.62rem; line-height: 1.2; }
   /* gear names large enough to read */
   #gear .item b, #gear .bag-strip .item b { font-size: 0.56rem; line-height: 1.1; }
   #gear .item.has-art { grid-template-rows: 24px auto auto; padding-top: 2px; }

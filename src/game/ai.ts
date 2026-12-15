@@ -57,7 +57,7 @@ export class AiController implements Controller {
         score += Math.max(0, 4 - d) * 0.9;
       }
       if (r.type === 'slay' && s.board === r.monster) score += 7;
-      if (r.type === 'defeat' && !s.city && s.level >= r.level) score += 2.5;
+      if (r.type === 'defeat' && !s.city && (r.exact ? s.level === r.level : s.level >= r.level)) score += 2.5;
     }
     // resources
     if (!(g.discoveries[space]?.length)) {

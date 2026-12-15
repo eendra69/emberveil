@@ -168,7 +168,7 @@ export interface EventDef {
 export type QuestReq =
   | { type: 'travel'; space: string }
   | { type: 'collect'; space: string }
-  | { type: 'defeat'; level: Level; count: number }
+  | { type: 'defeat'; level: Level; count: number; exact?: boolean }
   | { type: 'slay'; monster: string }
   | { type: 'duel' };
 

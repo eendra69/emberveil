@@ -620,7 +620,7 @@ export class Engine {
   onEncounterDefeated(p: PlayerState, m: MonsterDef) {
     for (const qi of p.quests) {
       const r = QUESTS[qi.id].req;
-      if (r.type === 'defeat' && m.level >= r.level) qi.progress++;
+      if (r.type === 'defeat' && (r.exact ? m.level === r.level : m.level >= r.level)) qi.progress++;
       if (r.type === 'slay' && r.monster === m.id) qi.progress++;
     }
   }
@@ -1439,49 +1439,31 @@ export class Engine {
       if (txt) await this.fx({ t: 'combatPower', c, side: side.side, text: txt });
     }
     // steps
+    // First strike beats the step order: a first striker whose step comes later (melee vs a ranged foe)
+    // strikes before the ranged step, then sits out its own step.
+    const struck = new Set<Combatant>();
+    {
+      const ea = this.eff(c.a, c);
+      const ed = this.eff(c.d, c);
+      const fs = ea.firstStrike && !ed.firstStrike ? c.a : ed.firstStrike && !ea.firstStrike ? c.d : null;
+      if (fs && (fs === c.a ? ea : ed).type === 'melee' && (fs === c.a ? ed : ea).type === 'ranged') {
+        await this.strike(c, fs, 'melee');
+        struck.add(fs);
+        this.markDowns(c);
+      }
+    }
     for (const step of ['ranged', 'melee'] as AtkType[]) {
       if (c.a.defeated || c.d.defeated) break;
       const ea = this.eff(c.a, c);
       const ed = this.eff(c.d, c);
-      const attackers = [c.a, c.d].filter((x) => (x === c.a ? ea : ed).type === step);
+      const attackers = [c.a, c.d].filter((x) => !struck.has(x) && (x === c.a ? ea : ed).type === step);
       if (!attackers.length) continue;
       // first strike ordering
       attackers.sort((x, y) => Number((y === c.a ? ea : ed).firstStrike) - Number((x === c.a ? ea : ed).firstStrike));
       const first = attackers.length === 2 && (attackers[0] === c.a ? ea : ed).firstStrike && !(attackers[1] === c.a ? ea : ed).firstStrike;
       for (const atk of attackers) {
-        const tgt = atk === c.a ? c.d : c.a;
-        if (first && atk === attackers[1] && tgt.defeated) continue;
-        if (first && atk === attackers[1] && this.isDown(atk, c)) continue;
-        const es = atk === c.a ? ea : ed;
-        const et = tgt === c.a ? ea : ed;
-        const total = atk.face + es.atk;
-        const hit = total >= et.def;
-        let dmg = hit ? Math.max(0, es.dmg - et.shield) : 0;
-        if (hit && et.shield) {
-          // consume shield
-          const used = Math.min(et.shield, es.dmg);
-          tgt.mods.push({ shield: -used });
-        }
-        if (hit && dmg > 0) {
-          atk.dealt += dmg;
-          tgt.hits += dmg;
-          if (tgt.hero) {
-            tgt.hero.damage += dmg;
-            await this.fx({ t: 'damage', p: tgt.hero.idx, amount: dmg });
-          }
-        }
-        await this.fx({ t: 'combatStrike', c, side: atk.side, hit, dmg, total, vs: et.def, step });
-        const back = tgt.mods.reduce((n, m) => n + (m.retaliate ?? 0), 0);
-        if (hit && back > 0 && !this.isDown(tgt, c) && !this.isDown(atk, c)) {
-          atk.hits += back;
-          tgt.dealt += back;
-          if (atk.hero) {
-            atk.hero.damage += back;
-            await this.fx({ t: 'damage', p: atk.hero.idx, amount: back });
-          }
-          await this.fx({ t: 'combatPower', c, side: tgt.side, text: `Retaliates for ${back} damage!` });
-          await this.log(`${tgt.name.split(' ')[0]} strikes back for ${back} damage.`, 'good');
-        }
+        if (first && atk === attackers[1] && (this.isDown(atk, c) || this.isDown(atk === c.a ? c.d : c.a, c))) continue;
+        await this.strike(c, atk, step, atk === c.a ? ea : ed, atk === c.a ? ed : ea);
         if (first) this.markDowns(c);
       }
       this.markDowns(c);
@@ -1499,6 +1481,45 @@ export class Engine {
       }
       if (side.dealt > 0 && side.mods.some((m) => m.drawOnHit)) await this.draw(h, side.dealt);
     }
+  }
+
+  /** One attack: roll + attack vs defense, shields soak damage, retaliation strikes back (also soaked by shields). */
+  async strike(c: Combat, atk: Combatant, step: AtkType, es = this.eff(atk, c), et = this.eff(atk === c.a ? c.d : c.a, c)) {
+    const tgt = atk === c.a ? c.d : c.a;
+    const total = atk.face + es.atk;
+    const hit = total >= et.def;
+    const dmg = hit ? this.soak(tgt, es.dmg, et.shield) : 0;
+    if (dmg > 0) {
+      atk.dealt += dmg;
+      tgt.hits += dmg;
+      if (tgt.hero) {
+        tgt.hero.damage += dmg;
+        await this.fx({ t: 'damage', p: tgt.hero.idx, amount: dmg });
+      }
+    }
+    await this.fx({ t: 'combatStrike', c, side: atk.side, hit, dmg, total, vs: et.def, step });
+    // "Whoever hits you takes N damage back" — even when that hit is the one that fells you
+    const back = tgt.mods.reduce((n, m) => n + (m.retaliate ?? 0), 0);
+    if (hit && back > 0 && !this.isDown(atk, c)) {
+      const taken = this.soak(atk, back, this.eff(atk, c).shield);
+      tgt.dealt += taken;
+      if (taken > 0) {
+        atk.hits += taken;
+        if (atk.hero) {
+          atk.hero.damage += taken;
+          await this.fx({ t: 'damage', p: atk.hero.idx, amount: taken });
+        }
+      }
+      await this.fx({ t: 'combatPower', c, side: tgt.side, text: taken > 0 ? `Retaliates for ${taken} damage!` : 'Retaliation absorbed!' });
+      await this.log(`${tgt.name.split(' ')[0]} strikes back for ${taken} damage${taken < back ? ` (${back - taken} absorbed)` : ''}.`, 'good');
+    }
+  }
+
+  /** Damage after a shield; the used part of the shield is spent for the rest of the fight. */
+  soak(x: Combatant, dmg: number, shield: number) {
+    const used = Math.min(Math.max(0, shield), dmg);
+    if (used > 0) x.mods.push({ shield: -used });
+    return dmg - used;
   }
 
   isDown(x: Combatant, c: Combat) {
