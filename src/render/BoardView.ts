@@ -30,6 +30,9 @@ export class BoardView {
   readonly controls: MapControls;
   private composer!: EffectComposer;
   private bloom!: UnrealBloomPass;
+  private renderPass!: RenderPass;
+  /** While set, this scene is drawn in place of the board (the duel stage). */
+  stage: { scene: THREE.Scene; camera: THREE.PerspectiveCamera } | null = null;
   private loader = new THREE.TextureLoader();
   private spaceMeshes = new Map<string, THREE.Object3D>();
   private pickables: THREE.Mesh[] = [];
@@ -201,8 +204,9 @@ export class BoardView {
     this.particles = new Particles(s);
     this.particles.ambient(this.quality === 'high' ? 1 : 0.4);
 
-    this.composer = new EffectComposer(this.renderer);
-    this.composer.addPass(new RenderPass(s, this.camera));
+    this.composer = new EffectComposer(this.renderer, new THREE.WebGLRenderTarget(512, 512, { type: THREE.HalfFloatType, samples: 4 }));
+    this.renderPass = new RenderPass(s, this.camera);
+    this.composer.addPass(this.renderPass);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.32, 0.55, 0.9);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
@@ -1122,6 +1126,8 @@ export class BoardView {
 
   render() {
     this.renderer.info.reset();
+    this.renderPass.scene = this.stage?.scene ?? this.scene;
+    this.renderPass.camera = this.stage?.camera ?? this.camera;
     this.composer.render();
   }
 
@@ -1129,6 +1135,10 @@ export class BoardView {
     this.quality = q;
     this.renderer.shadowMap.enabled = q === 'high';
     this.bloom.enabled = q === 'high';
+    for (const t of [this.composer.renderTarget1, this.composer.renderTarget2]) {
+      t.samples = q === 'high' ? 4 : 2;
+      t.dispose(); // re-created with the new sample count on the next frame
+    }
     this.particles.ambient(q === 'high' ? 1 : 0.4);
     this.canvas.width = 0; // force resize
   }

@@ -149,12 +149,12 @@ export class DiceLayer {
       const q1 = new THREE.Quaternion().setFromEuler(new THREE.Euler(e[0], e[1], e[2]));
       const yaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (Math.random() - 0.5) * 0.7);
       q1.premultiply(yaw);
-      // on portrait screens the combat dice land either side of the VS sigil, clear of the step log below it
+      // on portrait screens the combat dice land on the arena floor between the fighters, clear of the plates below
       const portrait = aspect < 0.9;
-      const spread = portrait ? 2.4 : 1.25;
+      const spread = portrait ? 1.5 : 1.25;
       const halfW = 15.6 * Math.tan((this.camera.fov * Math.PI) / 360) * aspect;
       const x = region === 'low' ? Math.min(halfW * 0.5, 3.6) : (i - (n - 1) / 2) * spread;
-      const z = region === 'low' ? 0.1 : portrait ? -0.45 : 1.1;
+      const z = region === 'low' ? 0.1 : portrait ? -2.45 : 1.1;
       const side = d.kind === 'black' ? 1 : -1;
       const from = new THREE.Vector3(x + side * 6, 4, z + 5);
       mesh.position.copy(from);
@@ -232,11 +232,11 @@ export class DiceLayer {
         th.resolve();
       }
     }
-    this.fade += (this.fadeTarget - this.fade) * Math.min(1, dt * 6);
+    this.fade += (this.fadeTarget - this.fade) * Math.min(1, dt * (this.fadeTarget ? 6 : 13));
     if (this.fadeTarget === 0 && this.fade < 0.02 && this.dice.length && !this.throws.length) this.clearNow();
     for (const d of this.dice) {
       const s = d.userData.base ?? (d.userData.base = d.scale.x);
-      d.scale.setScalar(s * (0.6 + 0.4 * this.fade));
+      d.scale.setScalar(s * (this.fadeTarget ? 0.6 + 0.4 * this.fade : this.fade));
     }
   }
 

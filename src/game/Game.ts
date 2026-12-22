@@ -5,18 +5,27 @@ import { Engine, type FxEvent } from './engine';
 import { LEVEL_COLORS, LEVEL_NAMES } from './types';
 import { BoardView } from '../render/BoardView';
 import { DiceLayer } from '../render/DiceLayer';
+import { DuelStage } from '../duel/DuelStage';
+import type { StrikeStyle } from '../duel/fx';
+import { hasMonsterMiniature } from '../render/Miniatures';
 import { iconUrl, type IconId } from '../render/icons';
-import { Sfx } from '../audio/Sfx';
+import { Sfx, type SfxId } from '../audio/Sfx';
 import { Ui, abilityArtCss, discoveryArtCss, eventArtCss, heroArt, itemArtUrl, monsterArtCss, questArtCss } from '../ui/Ui';
 import { Aborted, HumanController } from '../ui/HumanController';
 import { RULES_HTML } from '../ui/rules';
 
 const $ = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 
+/** Sounds of a strike at release and at contact. */
+const STRIKE_SOUND: Record<StrikeStyle, [release: SfxId, contact: SfxId]> = {
+  slash: ['swing', 'hit'], heavy: ['heavySwing', 'heavyHit'], claw: ['swing', 'claw'], arrow: ['bow', 'arrowHit'], fire: ['fireCast', 'fireHit'],
+  star: ['starCast', 'starHit'], light: ['lightCast', 'lightHit'], thorn: ['thorn', 'claw'], breath: ['breath', 'fireHit'], bolt: ['boltCast', 'hit'],
+};
 
 export class Game {
   readonly view: BoardView;
   readonly dice: DiceLayer;
+  readonly duel: DuelStage;
   readonly ui = new Ui();
   readonly sfx = new Sfx();
   engine: Engine | null = null;
@@ -39,6 +48,9 @@ export class Game {
   constructor() {
     this.view = new BoardView($('#board-canvas') as HTMLCanvasElement);
     this.dice = new DiceLayer($('#dice-canvas') as HTMLCanvasElement);
+    this.duel = new DuelStage(this.view);
+    this.duel.onThud = () => this.sfx.play('thud');
+    this.duel.reducedMotion = this.reducedMotion;
     this.view.onHover = (space) => {
       if (space && this.engine) this.ui.showTooltip(this.ui.spaceTip(this.engine, space));
       else this.ui.hideTooltip();
@@ -63,12 +75,15 @@ export class Game {
     $('#title-loading').hidden = true;
     $('#title-setup').hidden = false;    // Fetch the remaining illustrations in the background while the player picks a hero.
     preloadAllArt();
+    this.duel.preload();
+    void this.sfx.prepare();
   }
 
   // ---------------------------------------------------------------- frame loop
   private loop = () => {
     const now = performance.now();
-    const dt = Math.min(0.05, (now - this.last) / 1000);
+    const raw = (now - this.last) / 1000;
+    const dt = Math.min(0.05, raw);
     this.last = now;
     this.frame++;
     this.fpsAvg = this.fpsAvg * 0.95 + (1 / Math.max(dt, 0.001)) * 0.05;
@@ -76,7 +91,8 @@ export class Game {
     this.dice.resize();
     if (!this.screenshotPause) {
       this.view.update(this.reducedMotion ? dt * 0.5 : dt);
-      this.dice.update(dt);
+      for (let left = Math.min(raw, 1.5); left > 0; left -= 1 / 30) this.dice.update(Math.min(left, 1 / 30));
+      if (!this.paused) this.duel.advance(raw);
     }
     if (!this.titleShown) this.view.render();
     this.dice.render();
@@ -117,7 +133,7 @@ export class Game {
     $('#btn-start').addEventListener('click', () => {
       this.sfx.unlock();
       this.sfx.play('levelUp');
-      this.sfx.startMusic();
+      this.sfx.music('explore');
       void this.startGame(this.pickedHero, this.rivals, (Math.random() * 1e9) | 0);
     });
     $('#btn-rules').addEventListener('click', () => {
@@ -176,6 +192,7 @@ export class Game {
     this.human?.abort();
     $('#modal').hidden = true;
     this.ui.hideCombat();
+    this.duel.close();
     this.ui.hidePrompt();
     this.dice.clear();
     this.paused = false;
@@ -211,6 +228,12 @@ export class Game {
     if (token !== this.token) throw new Aborted();
   }
 
+  /** Wait without pace scaling, for beats the duel stage has already timed. */
+  private async waitReal(ms: number, token: number) {
+    const s = this.aiTurn() ? this.speed : 1;
+    await this.wait(ms * s, token);
+  }
+
   private reveal(...args: Parameters<Ui['reveal']>) {
     // Swift pace shortens reveals, but never below what can still be read.
     if (this.aiTurn() && typeof args[4] === 'number') args[4] = Math.max(700, args[4] / this.speed);
@@ -230,6 +253,7 @@ export class Game {
     switch (e.t) {
       case 'formChanged':
         this.view.setFigureForm(e.p, g.players[e.p].shifted);
+        this.duel.sync();
         this.refresh();
         this.sfx.play('card');
         break;
@@ -297,8 +321,8 @@ export class Game {
         if (!g.combat) {
           this.sfx.play('hit');
           this.view.burst('damage', this.view.figurePosition(e.p));
+          this.refresh(); // in a duel the plates update when the blow lands
         }
-        this.refresh();
         break;
       case 'draw':
         this.sfx.play('card');
@@ -332,12 +356,22 @@ export class Game {
           ea ? { art: ea, artPos: '50% 45%', color: '#9a3b17' } : { icon: 'flame', color: '#9a3b17' }, 1800);
         break;
       }
-      case 'combatStart':
-        this.sfx.play('whoosh');
-        this.ui.showCombat(g, e.c);
-        this.view.burst('event', e.c.space, 0.5);
-        await W(700);
+      case 'combatStart': {
+        const boss = !!e.c.d.monster && hasMonsterMiniature(e.c.d.monster.id);
+        const sp = this.aiTurn() ? this.speed : 1;
+        this.sfx.music(boss ? 'boss' : 'battle');
+        this.sfx.play('duelStart');
+        if (!this.reducedMotion) {
+          this.view.focus(e.c.space, 8);
+          await W(380);
+        }
+        this.ui.showCombat(g, e.c, boss);
+        const intro = this.duel.open(e.c, sp);
+        if (boss) this.sfx.play('bossRoar');
+        // `intro` is already at stage speed, so wait it out in real time
+        await this.waitReal(intro, token);
         break;
+      }
       case 'combatRoll': {
         this.sfx.play('dice');
         const sides = [e.c.a, e.c.d];
@@ -348,33 +382,61 @@ export class Game {
         break;
       }
       case 'combatPower':
+        this.dice.clear();
         this.sfx.play('power');
         this.ui.combatStep(`⚡ ${e.side === 'a' ? e.c.a.name.split(' ')[0] : e.c.d.name.split(',')[0]}: ${e.text}`, 'pw');
-        this.ui.updateCombat(g, e.c);
-        await W(650);
-        break;
-      case 'combatStrike': {
-        const who = (e.side === 'a' ? e.c.a : e.c.d).name.split(/[ ,]/)[0];
-        const label = e.step === 'ranged' ? 'Ranged' : 'Melee';
-        this.ui.combatStep(`<b>${label}</b> · ${who}: ${e.total} vs ${e.vs} — ${e.hit ? (e.dmg ? `hit for ${e.dmg}` : 'warded!') : 'miss'}`, e.hit ? 'hit' : 'miss');
-        this.ui.combatHit(e.side === 'a' ? 'd' : 'a', e.dmg, e.hit);
-        this.sfx.play(e.hit ? (e.dmg >= 2 ? 'heavyHit' : 'hit') : 'miss');
+        this.duel.power(e.side);
+        if (e.retaliate) {
+          this.duel.jolt(e.side === 'a' ? 'd' : 'a');
+          this.ui.combatHit(e.side === 'a' ? 'd' : 'a', e.retaliate, true);
+          this.sfx.play('hit');
+        }
         this.ui.updateCombat(g, e.c);
         this.refresh();
         await W(750);
         break;
+      case 'combatStrike': {
+        const me = e.side === 'a' ? e.c.a : e.c.d;
+        const foe = e.side === 'a' ? e.c.d : e.c.a;
+        const who = me.name.split(/[ ,]/)[0];
+        const label = e.step === 'ranged' ? 'Ranged' : 'Melee';
+        const lethal = e.dmg > 0 && g.isDown(foe, e.c);
+        const pan = e.side === 'a' ? -0.35 : 0.35;
+        this.dice.clear();
+        const beat = this.duel.strike(e.c, e.side, e.step, e.hit, e.dmg, lethal);
+        const [release, contact] = STRIKE_SOUND[beat.style];
+        if (['fire', 'star', 'light', 'bolt'].includes(beat.style)) this.sfx.play('charge', { pan });
+        await this.waitReal(beat.release, token);
+        this.sfx.play(release, { pan });
+        await this.waitReal(beat.impact - beat.release, token);
+        this.ui.combatStep(`<b>${label}</b> · ${who}: ${e.total} vs ${e.vs} — ${e.hit ? (e.dmg ? `hit for ${e.dmg}` : 'warded!') : 'miss'}`, e.hit ? 'hit' : 'miss');
+        this.ui.combatHit(foe.side, e.dmg, e.hit);
+        this.sfx.play(!e.hit ? 'miss' : e.dmg ? contact : 'ward', { pan: -pan });
+        if (lethal) {
+          this.sfx.play('heavyHit', { pan: -pan });
+          this.sfx.duckMusic(0.15, 0.5);
+        } else if (e.dmg) this.sfx.duckMusic();
+        this.ui.updateCombat(g, e.c);
+        this.refresh();
+        await this.waitReal(beat.total - beat.impact, token);
+        break;
       }
       case 'combatEnd': {
-        this.ui.updateCombat(g, e.c);
-        this.ui.combatResult(e.c);
         const meWon = (e.c.a.hero?.idx === 0 && e.c.result === 'won') || (e.c.d.hero?.idx === 0 && e.c.result === 'lost');
         const meLost = (e.c.a.hero?.idx === 0 && (e.c.result === 'lost' || e.c.result === 'both')) || (e.c.d.hero?.idx === 0 && (e.c.result === 'won' || e.c.result === 'both'));
-        this.sfx.play(meWon ? 'quest' : meLost ? 'defeat' : e.c.result === 'won' ? 'coin' : 'miss');
-        this.ui.prompt(`Combat over — <b>${$('#cb-result').textContent}</b>`, []);
-        await W(1500);
-        this.ui.hidePrompt();
-        this.ui.hideCombat();
         this.dice.clear();
+        this.ui.updateCombat(g, e.c);
+        this.duel.finish(e.c);
+        for (const x of [e.c.a, e.c.d]) if (x.defeated) this.sfx.play(x.monster ? 'burn' : 'fall');
+        await W(e.c.result === 'draw' ? 150 : 550);
+        this.ui.combatResult(e.c);
+        if (meWon || meLost) this.sfx.duckMusic(0.1, 1.2);
+        this.sfx.play(meWon ? 'quest' : meLost ? 'defeat' : e.c.result === 'won' ? 'coin' : 'miss');
+        await W(1500);
+        this.ui.hideCombat();
+        this.duel.close();
+        this.sfx.music('explore');
+        this.view.focus(e.c.space, 17);
         this.refresh();
         break;
       }
@@ -618,7 +680,7 @@ export class Game {
         this.screenshotPause = p;
       },
       setReducedMotion: (on: boolean) => {
-        this.reducedMotion = on;
+        this.reducedMotion = this.duel.reducedMotion = on;
       },
       hideDebugUi: () => true,
       click: (value: string) => {
@@ -629,6 +691,34 @@ export class Game {
       },
       state: () => window.__THREE_GAME_DIAGNOSTICS__?.game,
       overview: () => this.view.overview(),
+      audio: () => this.sfx.status(),
+      /** Test-only: put two fighters on the duel stage; `foe` is a monster or hero id. Drive it with `strike` and `step`. */
+      duel: (hero: string, foe: string) => {
+        const g = this.engine;
+        if (!g) return null;
+        const p = { ...g.players[0], hero };
+        const d = MONSTERS[foe] ? g.monsterCombatant(MONSTERS[foe]) : g.heroCombatant({ ...g.players[1], hero: foe, idx: 1 }, 'd');
+        const c = { a: g.heroCombatant(p, 'a'), d, pvp: !MONSTERS[foe], space: p.space, source: 'deck' as const, defenderEnergy: 0, ambush: false, log: [], stage: 'rolled' as const };
+        c.a.face = 4;
+        c.d.face = 6;
+        this.ui.hidePrompt();
+        this.ui.showCombat(g, c, hasMonsterMiniature(foe));
+        this.duel.open(c, 1);
+        this.screenshotPause = true;
+        return {
+          combat: c,
+          strike: (side: 'a' | 'd', step: 'ranged' | 'melee', hit = true, dmg = 1, lethal = false) => this.duel.strike(c, side, step, hit, dmg, lethal),
+          finish: (loser: 'a' | 'd') => {
+            c[loser].defeated = true;
+            this.duel.finish({ ...c, result: loser === 'd' ? 'won' : 'lost' });
+            this.ui.updateCombat(g, c);
+          },
+          step: (sec: number) => {
+            for (let t = 0; t < sec; t += 1 / 60) this.duel.update(1 / 60);
+          },
+          render: () => this.view.render(),
+        };
+      },
       focus: (s: string) => this.view.focus(s, 12),
       /** Test-only: give the human hero an item (plays the normal loot reveal). */
       grantItem: async (id: string) => {

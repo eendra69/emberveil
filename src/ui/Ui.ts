@@ -463,14 +463,12 @@ export class Ui {
     const e = g.eff(x, c);
     let color = '#d8ab5a';
     let sub = '';
-    let art = '';
     let power = '';
     let hp = '';
     if (x.hero) {
       const h = HEROES[x.hero.hero];
       color = h.color;
       sub = `${LEVEL_NAMES[x.hero.level]} ${h.title}${x.side === 'd' ? ' · Defender' : ''}`;
-      art = heroArt(x.hero.hero, x.hero.level, x.hero.shifted);
       const w = x.hero.weapon && g.canEquip(x.hero, x.hero.weapon) ? ITEMS[x.hero.weapon] : null;
       if (w?.power && 'faces' in w.power) power = `${w.name}: ${w.power.text}`;
       const max = g.maxHp(x.hero);
@@ -479,11 +477,11 @@ export class Ui {
       const m = x.monster!;
       color = LEVEL_COLORS[m.level];
       sub = `${LEVEL_NAMES[m.level]} ${m.board ? 'Lair Boss' : 'Encounter'}${m.aggro ? ' · Aggro' : ''}`;
-      art = monsterArtCss(m.id);
       if (m.power) power = m.power.text;
     }
     const mods = x.mods.filter((m) => !('shield' in m && m.shield! < 0)).map((m) => this.modsLabel(m as Record<string, unknown>)).filter(Boolean).map((t) => `<span>${esc(t)}</span>`).join('');
-    return `<div class="art" style="background:${art};background-size:cover;background-position:50% 20%"><div class="cname">${esc(x.name)}<small style="color:${color}">${esc(sub)}</small></div></div>
+    return `<div class="cname">${esc(x.name)}<small style="color:${color}">${esc(sub)}</small></div>
+      ${c.stage !== 'pre' ? `<div class="croll" title="Combat roll">${x.face === 6 ? '★' : x.face}</div>` : ''}
       <div class="cstats">
         <div class="stat"><i style="${mask(e.type === 'ranged' ? 'bow' : 'sword')}"></i><b>${e.atk}</b><span>${e.type}</span></div>
         <div class="stat"><i style="${mask('shield')}"></i><b>${e.def}</b><span>Def</span></div>
@@ -509,8 +507,11 @@ export class Ui {
     return parts.join(', ');
   }
 
-  showCombat(g: Engine, c: Combat) {
-    $('#combat').hidden = false;
+  showCombat(g: Engine, c: Combat, boss = false) {
+    const el = $('#combat');
+    el.hidden = false;
+    el.classList.toggle('boss', boss);
+    $('#boss-title').innerHTML = boss ? `${esc(c.d.name)}<small>Lair Boss</small>` : '';
     document.body.classList.add('in-combat');
     $('#cb-steps').innerHTML = '';
     $('#cb-result').textContent = '';
@@ -534,19 +535,18 @@ export class Ui {
     $('#cb-steps').appendChild(li);
   }
 
+  /** Numbers rise from the figure on the stage; the plate shakes with it. */
   combatHit(side: 'a' | 'd', dmg: number, hit: boolean) {
     const el = $(side === 'a' ? '#cb-a' : '#cb-d');
-    const r = el.getBoundingClientRect();
-    if (hit) {
+    if (hit && dmg > 0) {
       el.classList.remove('hit');
       void el.offsetWidth;
       el.classList.add('hit');
-      const s = document.createElement('div');
-      s.className = 'slash';
-      el.appendChild(s);
-      setTimeout(() => s.remove(), 400);
-      this.floatText(dmg > 0 ? `-${dmg}` : 'Warded', r.left + r.width / 2, r.top + r.height * 0.35, dmg > 0 ? '' : 'miss');
-    } else this.floatText('Miss', r.left + r.width / 2, r.top + r.height * 0.35, 'miss');
+    }
+    const portrait = window.innerWidth / window.innerHeight < 0.9;
+    const x = window.innerWidth * (portrait ? (side === 'a' ? 0.27 : 0.73) : side === 'a' ? 0.4 : 0.6);
+    const y = window.innerHeight * (portrait ? 0.15 : 0.27);
+    this.floatText(hit ? (dmg > 0 ? `-${dmg}` : 'Warded') : 'Miss', x, y, hit && dmg > 0 ? '' : 'miss');
   }
 
   combatResult(c: Combat) {

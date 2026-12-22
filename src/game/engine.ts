@@ -94,7 +94,7 @@ export type FxEvent =
   | { t: 'event'; p: number; event: string }
   | { t: 'combatStart'; c: Combat }
   | { t: 'combatRoll'; c: Combat }
-  | { t: 'combatPower'; c: Combat; side: 'a' | 'd'; text: string }
+  | { t: 'combatPower'; c: Combat; side: 'a' | 'd'; text: string; /** Damage thrown back at the attacker. */ retaliate?: number }
   | { t: 'combatStrike'; c: Combat; side: 'a' | 'd'; hit: boolean; dmg: number; total: number; vs: number; step: AtkType }
   | { t: 'combatEnd'; c: Combat }
   | { t: 'itemGained'; p: number; item: string }
@@ -1510,7 +1510,7 @@ export class Engine {
           await this.fx({ t: 'damage', p: atk.hero.idx, amount: taken });
         }
       }
-      await this.fx({ t: 'combatPower', c, side: tgt.side, text: taken > 0 ? `Retaliates for ${taken} damage!` : 'Retaliation absorbed!' });
+      await this.fx({ t: 'combatPower', c, side: tgt.side, text: taken > 0 ? `Retaliates for ${taken} damage!` : 'Retaliation absorbed!', retaliate: taken });
       await this.log(`${tgt.name.split(' ')[0]} strikes back for ${taken} damage${taken < back ? ` (${back - taken} absorbed)` : ''}.`, 'good');
     }
   }

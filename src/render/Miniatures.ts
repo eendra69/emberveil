@@ -85,10 +85,13 @@ export function preloadMiniatures() {
  * model cannot load, the hero is dropped from MODELS and onFail runs so the
  * caller can fall back to the portrait standee.
  */
-export function buildMiniature(hero: string, onFail: () => void): THREE.Group {
+export function buildMiniature(hero: string, onFail: () => void, onReady?: (g: THREE.Group) => void): THREE.Group {
   const g = new THREE.Group();
   load(hero).then(
-    (model) => g.add(model.clone()),
+    (model) => {
+      g.add(model.clone());
+      onReady?.(g);
+    },
     (err) => {
       console.warn(`miniature ${hero} failed to load`, err);
       if (MODELS.delete(hero)) onFail();
@@ -104,11 +107,14 @@ const MONSTER_MODELS: Record<string, number> = { mirefang: 1.2, khaz: 1.2, gnarl
 export const hasMonsterMiniature = (id: string) => id in MONSTER_MODELS;
 
 /** A model scaled so its largest dimension is `size`; on failure the id is dropped from `table` and onFail runs. */
-function buildSized(name: string, table: Record<string, number>, id: string, onFail: () => void): THREE.Group {
+function buildSized(name: string, table: Record<string, number>, id: string, onFail: () => void, onReady?: (g: THREE.Group) => void): THREE.Group {
   const g = new THREE.Group();
   const size = table[id];
   loadModel(name, (s) => size / Math.max(s.x, s.y, s.z)).then(
-    (model) => g.add(model.clone()),
+    (model) => {
+      g.add(model.clone());
+      onReady?.(g);
+    },
     (err) => {
       console.warn(`model ${name} failed to load`, err);
       delete table[id];
@@ -119,7 +125,7 @@ function buildSized(name: string, table: Record<string, number>, id: string, onF
 }
 
 /** Like buildMiniature, for a lair monster; onFail lets the caller restore the chip. */
-export const buildMonsterMiniature = (id: string, onFail: () => void) => buildSized(`mon_${id}`, MONSTER_MODELS, id, onFail);
+export const buildMonsterMiniature = (id: string, onFail: () => void, onReady?: (g: THREE.Group) => void) => buildSized(`mon_${id}`, MONSTER_MODELS, id, onFail, onReady);
 
 // ------------------------------------------------------------------ cities
 /** City dioramas at public/models/city_<id>.glb, and their largest dimension in board units. */

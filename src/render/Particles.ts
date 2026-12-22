@@ -58,7 +58,7 @@ export class Particles {
     this.ambientDensity = density;
   }
 
-  private spawn(p: Partial<P> & { x: number; y: number; z: number }) {
+  spawn(p: Partial<P> & { x: number; y: number; z: number }) {
     if (this.pts.length >= MAX) return;
     this.pts.push({
       vx: 0, vy: 0, vz: 0, life: 0, max: 1, size: 0.1, r: 1, g: 1, b: 1, drag: 0.9, grav: 0, swirl: 0, ambient: false, ...p,
