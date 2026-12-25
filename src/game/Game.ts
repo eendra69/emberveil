@@ -5,6 +5,7 @@ import { Engine, type FxEvent } from './engine';
 import { LEVEL_COLORS, LEVEL_NAMES } from './types';
 import { BoardView } from '../render/BoardView';
 import { DiceLayer } from '../render/DiceLayer';
+import { canFullscreen, enterFullscreen, isFullscreen, keepFullscreen, toggleFullscreen } from '../fullscreen';
 import { DuelStage } from '../duel/DuelStage';
 import type { StrikeStyle } from '../duel/fx';
 import { hasMonsterMiniature } from '../render/Miniatures';
@@ -131,6 +132,7 @@ export class Game {
     seg('#rival-seg', (v) => (this.rivals = v));
     seg('#speed-seg', (v) => (this.speed = v));
     $('#btn-start').addEventListener('click', () => {
+      void enterFullscreen();
       this.sfx.unlock();
       this.sfx.play('levelUp');
       this.sfx.music('explore');
@@ -575,6 +577,11 @@ export class Game {
       if (document.hidden) this.sfx.setMuted(true);
       else this.sfx.setMuted(this.muted);
     });
+    document.addEventListener('fullscreenchange', () => {
+      const btn = document.querySelector('#fs-btn');
+      if (btn) btn.textContent = isFullscreen() ? 'On' : 'Off';
+    });
+    keepFullscreen(() => !!$('#title-screen').hidden);
   }
   private muted = false;
 
@@ -592,7 +599,8 @@ export class Game {
       <div class="settings-row"><span>Music</span><input type="range" id="vol-music" min="0" max="1" step="0.05" value="${this.sfx.musicVolume}"></div>
       <div class="settings-row"><span>Rival pace</span><span><button class="act-btn alt" id="pace-btn">${this.speed === 1 ? 'Normal' : 'Swift'}</button></span></div>
       <div class="settings-row"><span>Hero figures</span><span><button class="act-btn alt" id="fig-btn">${this.view.figureStyle === 'mini' ? 'Miniatures' : 'Standees'}</button></span></div>
-      <div class="settings-row"><span>Graphics quality</span><span><button class="act-btn alt" id="gfx-btn">${this.view.quality === 'high' ? 'High' : 'Performance'}</button></span></div>`,
+      <div class="settings-row"><span>Graphics quality</span><span><button class="act-btn alt" id="gfx-btn">${this.view.quality === 'high' ? 'High' : 'Performance'}</button></span></div>
+      ${canFullscreen() ? `<div class="settings-row"><span>Full screen</span><span><button class="act-btn alt" id="fs-btn">${isFullscreen() ? 'On' : 'Off'}</button></span></div>` : ''}`,
     [{ label: 'Resume', value: 'resume' }, { label: 'Restart', value: 'restart', style: 'alt' }, { label: 'Quit to Title', value: 'quit', style: 'danger' }]);
     this.paused = false;
     this.pauseResolvers.splice(0).forEach((r) => r());
@@ -618,6 +626,7 @@ export class Game {
         this.view.setFigureStyle(this.view.figureStyle === 'mini' ? 'standee' : 'mini');
         t.textContent = this.view.figureStyle === 'mini' ? 'Miniatures' : 'Standees';
       }
+      if (t.id === 'fs-btn') void toggleFullscreen();
       if (t.id === 'gfx-btn') {
         this.view.setQuality(this.view.quality === 'high' ? 'low' : 'high');
         t.textContent = this.view.quality === 'high' ? 'High' : 'Performance';
